@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forja</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div id="grain"></div>
+  <div id="labels"></div>
+  <main id="overlay"></main>
+
+  <header id="hud">
+    <a class="brand" href="./">
+      <span class="brand-mark"></span>
+      <span class="brand-name">Forja</span>
+      <span class="brand-sub">guia de build</span>
+    </a>
+    <div class="hud-right">
+      <a class="codex-link" id="codex-link" href="http://localhost:4980/" hidden><span>◂</span> Codex</a>
+      <span class="badge" id="badge" hidden>valores ilustrativos</span>
+      <a class="new-build" href="./">+ nova build</a>
+      <div class="picker" id="build-picker"></div>
+    </div>
+  </header>
+
+  <nav id="rail"></nav>
+  <div id="hint"><span>role</span><i></i></div>
+
+  <div id="veil"></div>
+  <div id="loader">
+    <div class="loader-ring"></div>
+    <p>acendendo a forja</p>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

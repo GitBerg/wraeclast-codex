@@ -1,0 +1,33 @@
+const { contextBridge, ipcRenderer } = require("electron");
+contextBridge.exposeInMainWorld("codexApp", {
+  info: () => ipcRenderer.invoke("info"),
+  pref: (k, v) => ipcRenderer.invoke("pref", k, v),
+  openHome: () => ipcRenderer.invoke("open-home"),
+  importData: () => ipcRenderer.invoke("import"),
+  watch: (on) => ipcRenderer.invoke("watch", on),
+  copy: (t) => ipcRenderer.invoke("copy", t),
+  focus: () => ipcRenderer.invoke("focus"),
+  overlay: {
+    state: () => ipcRenderer.invoke("overlay-state"),
+    set: (patch) => ipcRenderer.invoke("overlay-set", patch),
+    show: (kind, o) => ipcRenderer.invoke("overlay-show", kind, o),
+    hide: () => ipcRenderer.invoke("overlay-hide"),
+    paint: (d) => ipcRenderer.invoke("overlay-paint", d),
+    toast: (t) => ipcRenderer.invoke("overlay-toast", t),
+    freeze: (on) => ipcRenderer.invoke("overlay-freeze", on),
+    onState: (fn) => ipcRenderer.on("overlay-state", (e, k) => fn(k)),
+    onDo: (fn) => ipcRenderer.on("overlay-do", (e, d) => fn(d)),
+  },
+  update: {
+    state: () => ipcRenderer.invoke("update-state"),
+    check: () => ipcRenderer.invoke("update-check"),
+    get: () => ipcRenderer.invoke("update-get"),
+    run: () => ipcRenderer.invoke("update-run"),
+    onState: (fn) => ipcRenderer.on("update", (e, s) => fn(s)),
+  },
+  ninja: (url) => ipcRenderer.invoke("ninja", url),
+  onCharacter: (fn) => ipcRenderer.on("character", async (e, c) => ipcRenderer.invoke("character-done", c.id, await fn(c.input, c.from))),
+  onOpen: (fn) => ipcRenderer.on("open", (e, hash) => fn(hash)),
+  onSeen: (fn) => ipcRenderer.on("seen", (e, on) => fn(on)),
+  onItem: (fn) => ipcRenderer.on("item", (e, t) => fn(t)),
+});

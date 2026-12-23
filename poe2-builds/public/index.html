@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wraeclast Codex — Builds PoE2</title>
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/craft.css">
+  <link rel="stylesheet" href="/juice.css">
+</head>
+<body>
+  <div id="wallpaper"></div>
+  <div id="ambient"></div>
+  <canvas id="embers"></canvas>
+  <div id="vignette"></div>
+
+  <header class="topbar">
+    <div class="brand" data-nav="season">
+      <span class="sigil">✦</span>
+      <div>
+        <h1>Wraeclast Codex</h1>
+        <small>sua temporada · upgrades · mercado</small>
+      </div>
+    </div>
+    <div id="phase" class="phase" role="group" aria-label="Parte do jogo"></div>
+    <nav class="top-nav">
+      <button class="top-tab" data-nav="season">Temporada</button>
+      <button class="top-tab" data-nav="browse">Catálogo</button>
+      <button class="top-tab" data-nav="craft">Craft</button>
+      <button class="top-tab" data-nav="juice">Mapas</button>
+      <button class="top-tab" data-nav="tools">Ferramentas</button>
+      <a class="top-tab forja-tab" href="/forja/">Forja</a>
+    </nav>
+    <div class="top-controls">
+      <div class="top-group">
+        <select id="league" data-prefix="Liga"></select>
+        <div id="rate" class="rate-chip" title="Cotação Divine → Exalted"></div>
+      </div>
+      <span class="top-sep"></span>
+      <button id="btn-me" class="btn ghost">Meu personagem</button>
+      <button id="btn-add" class="btn gold"><span>+ <span class="wide">Adicionar </span>build</span></button>
+      <button id="btn-settings" class="btn icon" title="Ajustes">⚙</button>
+    </div>
+  </header>
+
+  <div id="alerts"></div>
+
+  <nav class="class-strip" id="classes"></nav>
+  <main class="layout">
+    <section class="content" id="content"></section>
+    <aside class="side" id="side"></aside>
+  </main>
+
+  <div id="modal" class="modal hidden"><div class="modal-box panel"><button class="modal-close" data-close>✕</button><div id="modal-body"></div></div></div>
+  <div id="tooltip" class="tooltip hidden"></div>
+  <div id="itemtip" class="itemtip hidden"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Codex overlay</title>
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/craft.css">
+  <link rel="stylesheet" href="/juice.css">
+  <link rel="stylesheet" href="/overlay.css">
+</head>
+<body class="ov">
+  <div id="pill" hidden><span class="grip" title="Arraste pra mudar de lugar"><i></i></span><button id="open"><span class="sigil">✦</span><b id="pt">Codex</b><kbd id="pk"></kbd><svg viewBox="0 0 12 8" width="11" height="7" aria-hidden="true"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button></div>
+  <div id="box" hidden>
+    <header><span class="sigil">✦</span><b id="name"></b><kbd id="key"></kbd><button id="x" aria-label="Fechar">✕</button></header>
+    <nav id="tabs"></nav>
+    <main id="in"></main>
+    <div id="toast" hidden></div>
+  </div>
+  <script type="module" src="/overlay.js"></script>
+</body>
+</html>

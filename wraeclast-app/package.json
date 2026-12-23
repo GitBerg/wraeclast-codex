@@ -1,0 +1,20 @@
+{
+  "name": "wraeclast-codex",
+  "productName": "Wraeclast Codex",
+  "version": "1.4.4",
+  "codexRepo": "GitBerg/wraeclast-codex",
+  "description": "Builds, craft e mapas de Path of Exile 2",
+  "author": "begui",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.mjs",
+    "pack": "node build.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  }
+}

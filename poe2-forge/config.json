@@ -1,0 +1,5 @@
+{
+  "port": 4990,
+  "buildsDir": "data/builds",
+  "codexDir": "../poe2-builds"
+}

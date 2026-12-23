@@ -1,0 +1,47 @@
+WRAECLAST CODEX 1.4
+
+Builds, craft e mapas de Path of Exile 2, num aplicativo de Windows.
+
+O WINDOWS AVISOU "O Windows protegeu o computador"?
+O instalador não tem assinatura digital paga. Clique em "Mais informações" e em "Executar assim mesmo".
+
+PRIMEIRA VEZ
+O aplicativo procura o Codex antigo no seu PC e oferece trazer builds, personagem e ajustes.
+Não achou? Ajustes > Aplicativo > Trazer de um Codex antigo.
+
+SEUS DADOS
+Ficam em %APPDATA%\Wraeclast Codex. Instalar uma versão nova mantém tudo.
+A sessão do trade (POESESSID) é cifrada pelo Windows e só abre na sua conta deste PC.
+Ao desinstalar, ele pergunta se quer apagar os dados.
+
+NOVO NA 1.4
+O Codex avisa quando sai versão nova e baixa com um clique (Ajustes > Aplicativo).
+Campanha ou Endgame: escolha ao abrir, e troque quando quiser no alto da tela. Na campanha ficam só as ferramentas de subir de nível.
+Preços na tela (Shift+F10): com o baú ou o inventário aberto, mostra quanto vale cada moeda, runa, essência e fragmento,
+em Exalted, Divine ou Chaos. Aperte de novo pra esconder. Deixe o jogo em Windowed Fullscreen.
+Busca de preço com faixa: Mínimo, 10%, 20%, 30% ou 50% pra cima e pra baixo, no item todo ou em um mod só.
+Item não identificado também tem preço (Ctrl+C nele): procura outros fechados da mesma base, tier e nível. Nos únicos, diz quais podem ser.
+Joias agora são comparadas: o Codex testa em cada encaixe aberto da sua árvore e mostra onde rende mais.
+Nos preços na tela, o numeral da moeda (II = Greater, III = Perfect) é lido e aparece um preço só.
+Ctrl+C de novo no mesmo item refaz a leitura. Em Ajustes > Overlay dá pra esconder as abas que você não usa.
+O craft agora também testa osso e Poço das Almas em mods comuns, Omen of Light e Fracturing Orb.
+
+NOVO NA 1.3
+Master at Arms com os três sets de armas, Escudeiro do Knight, runas no corpo do Martial Artist
+e moedas do Assassin. A comparação de itens respeita o que cada ascendência libera ou proíbe.
+
+NOVO NA 1.2
+O overlay só aparece com o jogo na frente. Recolhido, vira uma barrinha: clique nela ou use Shift+F1 pra abrir.
+A conferência escurece o jogo; clique fora pra recolher. Fechar a janela deixa o Codex na bandeja, ao lado do relógio. Dá pra trocar em Ajustes > Aplicativo.
+Pra sair de vez: botão direito no ícone, "Sair do Codex".
+
+NOVO NA 1.1
+Triagem do baú, modo campanha e potencial de craft no overlay, filtro de loot da build, histórico do personagem,
+começo guiado, únicos com todos os mods da 1.0 e motor de cálculo atualizado.
+
+SE ALGO NÃO ABRIR
+O registro fica em %APPDATA%\Wraeclast Codex\codex.log
+
+LICENÇAS DE TERCEIROS
+Electron (MIT), Path of Building Community PoE2 (MIT), LuaJIT (MIT), CraftedExile (MIT), Three.js (MIT),
+fontes Cinzel e Spectral (OFL). Path of Exile é marca da Grinding Gear Games; este é um projeto de fã, sem vínculo com ela.

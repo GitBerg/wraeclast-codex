@@ -1,0 +1,65 @@
+# Mudou a versão em wraeclast-app/package.json: testa, monta o instalador e publica em Releases.
+# O aplicativo de quem já instalou avisa sozinho quando a versão nova aparece lá.
+name: Publicar versão
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+env:
+  MOTOR: v0.27.0
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      nova: ${{ steps.v.outputs.nova }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+        working-directory: poe2-builds
+      - run: npm test
+        working-directory: poe2-forge
+      - run: npm test
+        working-directory: wraeclast-app
+      - id: v
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=$(node -p "require('./wraeclast-app/package.json').version")
+          echo "versao=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then echo "nova=nao" >> "$GITHUB_OUTPUT"; else echo "nova=sim" >> "$GITHUB_OUTPUT"; fi
+  instalador:
+    needs: testes
+    if: needs.testes.outputs.nova == 'sim'
+    runs-on: windows-latest
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Motor de cálculo
+        run: node scripts/setup-engine.mjs --tag=$MOTOR
+        working-directory: poe2-builds
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: NSIS
+        run: choco install nsis -y --no-progress
+      - name: Montar
+        working-directory: wraeclast-app
+        env: { MAKENSIS: 'C:\Program Files (x86)\NSIS\makensis.exe' }
+        run: |
+          npm ci --ignore-scripts
+          node build.mjs
+          test -f "saida/Wraeclast-Codex-Setup-${{ needs.testes.outputs.versao }}.exe"
+      - name: Publicar
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=${{ needs.testes.outputs.versao }}
+          awk '/^NOVO NA /{n++} n==1' wraeclast-app/LEIA-ME.txt | tail -n +2 > notas.txt
+          gh release create "v$v" "wraeclast-app/saida/Wraeclast-Codex-Setup-$v.exe" --title "Wraeclast Codex $v" --notes-file notas.txt

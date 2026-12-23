@@ -1,0 +1,20 @@
+node_modules/
+saida/
+engine/
+*.exe
+*.tar.gz
+
+# dados pessoais: nunca vão pro repositório
+poe2-builds/data/config.json
+poe2-builds/data/me.json
+poe2-builds/data/season.json
+poe2-builds/data/farm.json
+poe2-builds/data/crafts.json
+poe2-builds/data/history.json
+poe2-builds/data/economy-last.json
+poe2-builds/data/builds/
+poe2-builds/data/cache/
+poe2-builds/public/wallpapers/
+poe2-forge/data/
+backup-*
+CONTINUAR.md
