@@ -1,0 +1,25 @@
+# Instala a última versão publicada num Windows limpo, usa o overlay e desinstala.
+name: Testar instalador
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["wraeclast-app/tests/windows/**", ".github/workflows/instalador.yml"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: gh release download --pattern '*.exe' --dir baixado
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: node wraeclast-app/tests/windows/instalado.mjs baixado/*.exe fotos
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: fotos, path: fotos }
