@@ -57,6 +57,9 @@ jobs:
           npm ci --ignore-scripts
           node build.mjs
           test -f "saida/Wraeclast-Codex-Setup-${{ needs.testes.outputs.versao }}.exe"
+      - name: Provar o instalador
+        timeout-minutes: 15
+        run: node wraeclast-app/tests/windows/instalado.mjs "wraeclast-app/saida/Wraeclast-Codex-Setup-${{ needs.testes.outputs.versao }}.exe" fotos
       - name: Publicar
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
