@@ -20,6 +20,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
       - run: node wraeclast-app/tests/windows/instalado.mjs baixado/*.exe fotos
         timeout-minutes: 15
+        env: { FOTOS_NO_REGISTRO: "1" }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: fotos, path: fotos }

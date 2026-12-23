@@ -1,7 +1,7 @@
 // Prova do instalador num Windows de verdade: instala, abre, usa o overlay por cima de uma janela com nome de jogo e desinstala.
 // Uso: node instalado.mjs <instalador.exe> <pasta das fotos>
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -91,11 +91,13 @@ try {
   game.kill();
   await wait(2500);
   check("some fora do jogo", (await m("codexApp.overlay.state()")).held === true);
-  r = spawnSync(join(dir, "Desinstalar.exe"), ["/S", `_?=${dir}`], { timeout: 120000 });
+  r = spawnSync(join(dir, "Desinstalar.exe"), ["/S", `_?=${dir}`], { timeout: 120000, windowsVerbatimArguments: true }); // o NSIS não aceita aspas em _?=
   check("desinstala", !existsSync(exe) && !existsSync(join(dir, "resources")), r.status);
   check("dados ficam guardados", existsSync(data));
 } catch (e) { check("sem travar", false, e.stack ?? e.message); act("foto", join(OUT, "erro.png")); } finally { game?.kill(); }
 const log = join(data, "codex.log");
 if (existsSync(log)) console.log(`--- codex.log\n${readFileSync(log, "utf8").slice(-3000)}`);
+// fotos pequenas no registro: dá pra ver o resultado sem baixar nada
+for (const f of process.env.FOTOS_NO_REGISTRO ? readdirSync(OUT).filter((x) => x.endsWith(".jpg")) : []) { const b = readFileSync(join(OUT, f)).toString("base64"); for (let i = 0; i < b.length; i += 4000) console.log(`FOTO ${f} ${b.slice(i, i + 4000)}`); }
 console.log(bad.length ? `FALHOU: ${bad.join(", ")}` : "TUDO CERTO");
 process.exit(bad.length ? 1 : 0);

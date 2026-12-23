@@ -14,4 +14,5 @@ if ($acao -eq 'tecla') {
   $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $i.Save($valor)
+  $i.Save([System.IO.Path]::ChangeExtension($valor, '.jpg'), [System.Drawing.Imaging.ImageFormat]::Jpeg)
 }
