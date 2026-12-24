@@ -44,6 +44,13 @@ function unidRows(g, k) {
   return rows;
 }
 
+/** Soma dois mods iguais num texto só: 98% + 38% increased Armour and Evasion = 136%. */
+export function sumText(a, b) {
+  const NUM = /(?<!\b(?:per|every) )\d+(?:\.\d+)?/gi, other = b.match(NUM) ?? [];
+  let i = 0;
+  return a.replace(NUM, (n) => String(Number((Number(n) + Number(other[i++] ?? 0)).toFixed(2))));
+}
+
 export async function priceRows(text) {
   const g = readGameItem(text);
   if (!g) throw Object.assign(new Error("Isso não parece um item copiado do jogo."), { status: 400 });
@@ -54,7 +61,14 @@ export async function priceRows(text) {
   if (g.unidentified) return { g, k, item, rows: unidRows(g, k) };
   const idx = await stats();
   const rows = [];
-  const add = (r) => { if (!rows.some((x) => x.key === r.key)) rows.push({ on: true, ...r }); };
+  const add = (r) => {
+    const old = rows.find((x) => x.key === r.key);
+    if (!old) return void rows.push({ on: true, ...r });
+    // o mesmo mod duas vezes (puro e híbrido): o jogo mostra somado, e o trade também compara a soma
+    if (old.value == null || r.value == null || !!old.neg !== !!r.neg) return;
+    old.label = sumText(old.label, r.label);
+    old.value = Number((old.value + r.value).toFixed(2));
+  };
   const unique = g.rarity === "UNIQUE";
 
   if (base?.w && MARTIAL.test(base.type)) {

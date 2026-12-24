@@ -15,11 +15,12 @@ A sessão do trade (POESESSID) é cifrada pelo Windows e só abre na sua conta d
 Ao desinstalar, ele pergunta se quer apagar os dados.
 
 NOVO NA 1.4
+Corrigido: item com o mesmo mod duas vezes (puro e híbrido) agora entra somado na busca de preço, como o jogo mostra.
 O Codex avisa quando sai versão nova e baixa com um clique (Ajustes > Aplicativo).
 Campanha ou Endgame: escolha ao abrir, e troque quando quiser no alto da tela. Na campanha ficam só as ferramentas de subir de nível.
 Preços na tela (Shift+F10): com o baú ou o inventário aberto, mostra quanto vale cada moeda, runa, essência e fragmento,
 em Exalted, Divine ou Chaos. Aperte de novo pra esconder. Deixe o jogo em Windowed Fullscreen.
-Busca de preço com faixa: Mínimo, 10%, 20%, 30% ou 50% pra cima e pra baixo, no item todo ou em um mod só.
+Busca de preço com faixa: 90%+, 10%, 20%, 30% ou 50% pra cima e pra baixo, no item todo ou em um mod só.
 Item não identificado também tem preço (Ctrl+C nele): procura outros fechados da mesma base, tier e nível. Nos únicos, diz quais podem ser.
 Joias agora são comparadas: o Codex testa em cada encaixe aberto da sua árvore e mostra onde rende mais.
 Nos preços na tela, o numeral da moeda (II = Greater, III = Perfect) é lido e aparece um preço só.

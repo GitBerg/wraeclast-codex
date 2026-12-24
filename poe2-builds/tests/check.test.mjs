@@ -194,3 +194,22 @@ test("joias: acha os encaixes abertos e não prende o preço no nível do item",
   const ring = await priceRows(`Item Class: Rings\nRarity: Normal\nRuby Ring${S}Item Level: 82`);
   assert.equal(ring.rows.find((r) => r.key === "ilvl").on, true);
 });
+
+test("mod repetido entra somado no preço, como o jogo mostra", async () => {
+  const { priceRows, sumText } = await import("../lib/pricecheck.mjs");
+  const S = "\n--------\n";
+  const helm = (mods) => `Item Class: Helmets\nRarity: Rare\nBlight Visage\nGladiatorial Helm${S}Quality: +20% (augmented)\nArmour: 628 (augmented)\nEvasion Rating: 570 (augmented)${S}Requires: Level 80, 63 Str, 63 Dex${S}Item Level: 81${S}${mods.join("\n")}`;
+  const HY = "38% increased Armour and Evasion", LIFE = "+34 to maximum Life";
+  const get = async (t) => Object.fromEntries((await priceRows(t)).rows.map((r) => [r.label, r.value]));
+  // sem Alt
+  const a = await get(helm([HY, LIFE, "98% increased Armour and Evasion", "+80 to maximum Life", "+147 to maximum Mana", "19.6 Life Regeneration per second"]));
+  assert.equal(a["136% increased Armour and Evasion"], 136);
+  assert.equal(a["+114 to maximum Life"], 114);
+  assert.equal(a["+147 to maximum Mana"], 147);
+  // com Alt, cada mod tem seu cabeçalho
+  const b = await get(helm(['{ Prefix Modifier "Fencer\'s" (Tier: 3) }', "38(33-38)% increased Armour and Evasion", "+34(33-39) to maximum Life", '{ Prefix Modifier "Unmoving" (Tier: 2) }', "98(92-100)% increased Armour and Evasion"]));
+  assert.equal(b["136% increased Armour and Evasion"], 136);
+  assert.equal(b["+34 to maximum Life"], 34);
+  assert.equal(sumText("Adds 10 to 20 Fire Damage", "Adds 3 to 5 Fire Damage"), "Adds 13 to 25 Fire Damage");
+  assert.equal(sumText("1% increased Damage per 10 Strength", "2% increased Damage per 10 Strength"), "3% increased Damage per 10 Strength");
+});
