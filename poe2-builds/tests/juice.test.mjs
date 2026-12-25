@@ -34,3 +34,23 @@ test("pedaço da busca só aparece no mod certo", () => {
     assert.deepEqual(same, w.id === "MapAbyssalAdditionalPits" ? ["MapAbyssalOverrun"] : [], `${w.id}: ${f}`);
   });
 });
+
+test("tablet é julgado pela mecânica dele, com os valores do item", async () => {
+  const { useGame, readPaste, judgeTablet } = await import("../public/juice.js");
+  useGame(g);
+  const S = "\n--------\n", breach = STRATS.find((s) => s.id === "breach");
+  const tab = (base, mods) => readPaste(`Item Class: Tablet\nRarity: Rare\nEldritch Script\n${base}${S}Item Level: 80${S}10 uses remaining${S}${mods.join("\n")}${S}Can be used in a personal Map Device to add modifiers to a Map.`);
+  const r = tab("Ritual Tablet", ["Monsters have 15% increased Effectiveness", "11% increased Rarity of Items found in Map", "Monsters Sacrificed at Ritual Altars in Map grant 21% increased Tribute", "Map has 76% increased chance to contain Azmeri Spirits"]);
+  assert.equal(r.hits.length, 4);
+  const j = judgeTablet(r, breach);
+  assert.deepEqual([j.mech, j.strat.id, j.other, j.pts], ["Ritual", "ritual", true, 2]);
+  assert.deepEqual(r.hits.map((h) => j.tag(h)).sort(), ["bom", "geral", "geral", "geral"]);
+  assert.equal(r.said.TowerRitualTributeIncrease, "Monsters Sacrificed at Ritual Altars in Map grant 21% increased Tribute");
+  // sem mod da mecânica, vale o nome da base
+  assert.equal(judgeTablet(tab("Ritual Tablet", ["11% increased Rarity of Items found in Map"]), breach).mech, "Ritual");
+  const b = judgeTablet(tab("Breach Tablet", ["45% increased Quantity of Hiveblood found in Map"]), breach);
+  assert.deepEqual([b.other, b.lab[0]], [false, "ok"]);
+  // sem nota pronta: não chama de fraco
+  assert.equal(judgeTablet(tab("Overseer Tablet", ["Map Bosses grant 60% increased Experience"]), breach).strat, null);
+  assert.equal(judgeTablet(tab("Irradiated Tablet", ["11% increased Rarity of Items found in Map"]), breach).strat, null);
+});

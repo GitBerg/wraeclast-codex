@@ -15,6 +15,7 @@ A sessão do trade (POESESSID) é cifrada pelo Windows e só abre na sua conta d
 Ao desinstalar, ele pergunta se quer apagar os dados.
 
 NOVO NA 1.4
+Corrigido: o tablet é avaliado pela mecânica dele (Ritual, Breach, Abyss...), e não pela estratégia escolhida em Mapas. Aparecem os seus valores.
 Corrigido: item com o mesmo mod duas vezes (puro e híbrido) agora entra somado na busca de preço, como o jogo mostra.
 O Codex avisa quando sai versão nova e baixa com um clique (Ajustes > Aplicativo).
 Campanha ou Endgame: escolha ao abrir, e troque quando quiser no alto da tela. Na campanha ficam só as ferramentas de subir de nível.

@@ -169,7 +169,7 @@ export function readPaste(text) {
   const isWay = !isTablet && lines.some((l) => /Waystone/i.test(l));
   const have = new Set(lines.map(norm));
   if (isWay) return { kind: "way", hits: G.waystone.filter((w) => w.bad.length && have.has(norm(w.bad[0]))), tier: Number(/Waystone \(Tier (\d+)\)/i.exec(text)?.[1] ?? /Waystone Tier:\s*(\d+)/i.exec(text)?.[1]) || null, corrupted: lines.includes("Corrupted") };
-  if (isTablet) return { kind: "tablet", hits: G.tablets.filter((t) => t.t.split("\n").every((l) => have.has(norm(l)))), type: /(\w+) (?:Precursor )?Tablet/i.exec(text)?.[1] ?? "", uses: Number(/(\d+) uses? remaining/i.exec(text)?.[1]) || null };
+  if (isTablet) return { kind: "tablet", hits: G.tablets.filter((t) => t.t.split("\n").every((l) => have.has(norm(l)))), said: Object.fromEntries(G.tablets.map((t) => [t.id, t.t.split("\n").map((l) => lines.find((x) => norm(x) === norm(l)) ?? l).join("\n")])), type: /(\w+) (?:Precursor )?Tablet/i.exec(text)?.[1] ?? "", uses: Number(/(\d+) uses? remaining/i.exec(text)?.[1]) || null };
   return null;
 }
 // menor sequência de palavras inteiras que só aparece nesse mod: é o que vai pra busca do baú
@@ -198,16 +198,34 @@ function regexes() {
   const clash = no.map((w, i) => [w, ways.filter((x) => x !== w && ruleOf(x) !== "no" && x.bad.join("|").toLowerCase().includes(avoid[i]))]).filter(([, l]) => l.length);
   return { clash, avoid: avoid.length ? `"!${avoid.join("|")}"` : "", want: want.length ? `"${want.join("|")}"` : "", s };
 }
+// Cada tablet vale pela mecânica dele, não pela estratégia que está em uso.
+const MECH = { Breach: ["Breach", "breach"], Ritual: ["Ritual", "ritual"], Delirium: ["Delirium", "delirium"], Abyss: ["Abyss", "abyss"], Incursion: ["Vaal Beacons", "templo"], Expedition: ["Expedition", "expedicao"], Boss: ["chefe de mapa", null] };
+export function judgeTablet(r, active) {
+  const own = r.hits.find((h) => !h.for.includes("Todas"))?.for[0];
+  const key = own ?? (MECH[r.type] ? r.type : { Overseer: "Boss", Temple: "Incursion" }[r.type]) ?? null;
+  const [mech, id] = MECH[key] ?? [null, active.id];
+  const st = STRATS.find((x) => x.id === id && x.tablets.length) ?? null, w = new Map(st?.tablets ?? []);
+  const pts = r.hits.reduce((t, h) => t + (w.get(h.id) ?? 0), 0);
+  // só mods gerais e nenhum deles pesa na estratégia: não é um tablet ruim, é um tablet neutro
+  const use = !mech && !pts ? null : st;
+  const name = mech ?? "esta estratégia";
+  return {
+    mech, w, pts, strat: use, other: !!mech && !!use && use.id !== active.id,
+    lab: pts >= 5 ? ["ok", `Ótimo pra ${name}.`] : pts >= 3 ? ["ok", `Serve pra ${name}.`] : pts ? ["mid", `Ajuda pouco em ${name}.`] : ["bad", `Fraco pra ${name}.`],
+    tag: (h) => ({ 3: "prioridade", 2: "bom", 1: "se vier" })[w.get(h.id)] ?? (h.for.includes("Todas") ? "geral" : h.for.includes(key) ? "sem nota" : "não ajuda"),
+  };
+}
 function checkResult() {
   const s = strat(S.active ?? S.strat);
   if (!S.paste.trim()) return '<div class="empty slim">O resultado aparece aqui assim que você colar.</div>';
   const r = readPaste(S.paste);
   if (!r) return '<div class="warn-box">Não reconheci. Cole o texto inteiro de uma waystone ou de um tablet, com o jogo em inglês.</div>';
   if (r.kind === "tablet") {
-    const w = new Map(s.tablets);
-    const pts = r.hits.reduce((t, h) => t + (w.get(h.id) ?? 0), 0);
-    const lab = pts >= 5 ? ["ok", "Ótimo pra esta estratégia."] : pts >= 3 ? ["mid", "Serve."] : ["bad", "Fraco pra esta estratégia."];
-    return `<div class="verdict ${lab[0]}"><b>${lab[1]}</b> ${r.hits.length ? `${r.hits.filter((h) => w.get(h.id)).length} de ${r.hits.length} ${r.hits.length === 1 ? "mod ajuda" : "mods ajudam"} em “${esc(s.name)}”.` : "Nenhum mod conhecido."}</div>${r.hits.map((h) => `<div class="tab-mod w${w.get(h.id) ?? 0}"><i>${{ 3: "prioridade", 2: "bom", 1: "se vier" }[w.get(h.id)] ?? "não ajuda"}</i><span>${esc(h.t)}</span></div>`).join("")}`;
+    const j = judgeTablet(r, s), list = r.hits.map((h) => `<div class="tab-mod w${j.w.get(h.id) ?? 0}"><i>${j.tag(h)}</i><span>${esc(r.said[h.id] ?? h.t).replace(/\n/g, "<br>")}</span></div>`).join("");
+    if (!r.hits.length) return '<div class="verdict mid"><b>Nenhum mod conhecido.</b> Se ele ainda não foi identificado, identifique antes.</div>';
+    if (!j.strat) return `<div class="verdict mid"><b>${j.mech ? `É de ${j.mech}.` : "Só tem mods gerais."}</b> ${j.mech ? "Pra essa mecânica o Codex ainda não dá nota aos mods." : "Eles valem em qualquer mapa."}</div>${list}`;
+    const k = r.hits.filter((h) => j.w.get(h.id)).length;
+    return `<div class="verdict ${j.lab[0]}"><b>${j.lab[1]}</b> ${k} de ${r.hits.length} mods ${k === 1 ? "ajuda" : "ajudam"} em “${esc(j.strat.name)}”.</div>${j.other ? `<p class="muted small">Sua estratégia em uso é “${esc(s.name)}”. Este tablet é de ${j.mech}, então a nota é pra quem roda ${j.mech}.</p>` : ""}${list}`;
   }
   const no = r.hits.filter((h) => ruleOf(h) === "no");
   const care = r.hits.filter((h) => ruleOf(h) === "care");
@@ -426,7 +444,7 @@ export function juiceCheckText(text) {
   if (!r) return null;
   S.paste = text;
   paint();
-  return `<h3>${r.kind === "way" ? `Waystone${r.tier ? ` tier ${r.tier}` : ""}` : "Tablet"}</h3>${checkResult()}`;
+  return `<h3>${r.kind === "way" ? `Waystone${r.tier ? ` tier ${r.tier}` : ""}` : `Tablet${((m) => (m ? ` de ${m}` : ""))(judgeTablet(r, strat(S.active ?? S.strat)).mech)}`}</h3>${checkResult()}`;
 }
 const searchOverlay = () => {
   const rx = regexes();
