@@ -2,6 +2,15 @@
 // go: pra onde o botão leva ({ view, tab, strat } ou { settings }).
 export const NEWS = [
   {
+    v: "1.5.1", date: "26 de dezembro de 2026", title: "Árvore de passivas do patch 1.0.1",
+    lead: "O desenho da árvore agora é o mesmo que está no jogo, e o cálculo e a tela falam a mesma língua.",
+    items: [
+      { big: true, tag: "melhor", title: "Árvore redesenhada", text: "20 nós novos, entre eles Infinite Incantation, Harmony of Elements e Prospero's Pact no lugar novo. Mais de 100 textos corrigidos, e os ícones ficaram nítidos no zoom. Vale no Catálogo, na Temporada e na Forja.", go: { view: "browse", label: "Abrir o Catálogo" } },
+      { big: true, tag: "melhor", title: "Itens do patch", text: "Entraram os amuletos Enriched Crimson e Enriched Bloodstone, mais de 20 bases Runeforged e Runemastered e 6 modificadores das moedas de Prospero." },
+      { tag: "certo", title: "Bônus da campanha não contam como ponto", text: "Os prêmios permanentes da história não entram mais na conta de pontos da árvore." },
+    ],
+  },
+  {
     v: "1.5.0", date: "26 de dezembro de 2026", title: "Atualiza sozinho, e o guia de mapas virou outro",
     lead: "O Codex agora se atualiza por trás, mostra tudo que está fazendo e ganhou um caminho completo pro começo do endgame.",
     items: [

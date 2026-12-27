@@ -145,7 +145,7 @@ export function parseBuildXml(xmlText) {
   const treeEl = child(root, "Tree");
   const specs = children(treeEl, "Spec").map((s) => ({
     title: s.attrs.title || "",
-    nodes: (s.attrs.nodes ?? "").split(",").filter(Boolean).map(Number),
+    nodes: (s.attrs.nodes ?? "").split(",").filter(Boolean).map(Number).filter((n) => !game().tree.quest?.includes(n)), // bônus da campanha não é ponto de passiva
     treeVersion: s.attrs.treeVersion ?? "",
     ascendClassId: num(s.attrs.ascendClassId),
     url: child(s, "URL")?.text.trim() ?? "",

@@ -176,7 +176,7 @@ export function estimate(list, { exact, total, now = Date.now() }) {
   const stuck = ok.find((x) => x.instant && x.age > 24 * HOUR && x.ex <= value * 1.5) ?? null;
   // acima do que está parado ninguém paga, nem com paciência
   const high = stuck ? Math.max(value, stuck.ex) : Math.max(...ok.slice(0, 5).map((x) => x.ex).filter((x) => x <= value * 2));
-  const trust = exact && near >= 3 ? "alta" : near >= 2 ? "média" : "baixa";
+  const trust = exact && near >= 3 ? "alta" : near >= 2 || (exact && stuck) ? "média" : "baixa";
   return { value, high, trust, exact, bait, fresh, near, stuck: stuck && { ex: stuck.ex, age: stuck.age }, top: ok.at(-1).ex, total };
 }
 

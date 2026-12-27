@@ -1,14 +1,16 @@
 import { currentUnique } from "../lib/uniques.mjs";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseLuaTable } from "../lib/lua.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "data", "game");
-const REPO = "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/dev/src";
-const API = "https://api.github.com/repos/PathOfBuildingCommunity/PathOfBuilding-PoE2/git/trees/dev?recursive=1";
-const BASE_FILES = ["amulet", "axe", "belt", "body", "boots", "bow", "claw", "coin", "crossbow", "dagger", "flail", "flask", "focus", "gloves", "helmet", "incursionlimb", "jewel", "mace", "quiver", "ring", "sceptre", "shield", "spear", "staff", "sword", "talisman", "traptool", "wand"];
+// node scripts/update-data.mjs [--tag=v0.28.0]: sem tag, usa a versão em desenvolvimento
+const TAG = process.argv.find((a) => a.startsWith("--tag="))?.slice(6) || "dev";
+const REPO = `https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/${TAG}/src`;
+const API = `https://api.github.com/repos/PathOfBuildingCommunity/PathOfBuilding-PoE2/git/trees/${TAG}?recursive=1`;
+const BASE_FILES = ["amulet", "axe", "belt", "body", "boots", "bow", "buckler", "claw", "coin", "crestshield", "crossbow", "dagger", "flail", "flask", "focus", "gloves", "helmet", "incursionlimb", "jewel", "mace", "quarterstaff", "quiver", "ring", "sceptre", "shield", "spear", "staff", "sword", "talisman", "targe", "towershield", "traptool", "wand"];
 
 const get = async (url) => {
   const r = await fetch(url, { headers: { "user-agent": "poe2-builds-local" } });
@@ -17,6 +19,8 @@ const get = async (url) => {
 };
 
 const latestTreeVersion = async () => {
+  const own = process.argv.find((a) => /^--arvore=\d+_\d+$/.test(a));
+  if (own) return own.slice(9);
   const tree = JSON.parse(await get(API));
   const versions = tree.tree.map((e) => /^src\/TreeData\/(\d+_\d+)\/tree\.lua$/.exec(e.path)?.[1]).filter(Boolean);
   versions.sort((a, b) => {
@@ -41,14 +45,20 @@ const sheetSize = (coords) => {
 
 const bgOf = (b) => (b?.image ? { img: b.image, x: Math.round(b.x), y: Math.round(b.y), w: b.width ?? 1500 } : null);
 
-const buildTree = (t, version) => {
+// Desde a 1.0.1 o PoB não publica mais a folha de ícones pronta: scripts/tree-sheet.py monta a nossa a partir das texturas dele.
+// Aqui só fica guardado o caminho de cada ícone (iconPaths), que o script troca pelas posições.
+const buildTree = (t, version, old) => {
   const angles = t.constants.orbitAnglesByOrbit;
   const radii = t.constants.orbitRadii;
   const groupOf = (gid) => (Array.isArray(t.groups) ? t.groups[gid - 1] : t.groups[gid]);
   const skillCoords = t.spriteCoords?.["skills.webp"] ?? {};
-  const icons = [];
+  const icons = [], paths = t.spriteCoords ? null : [];
   const iconIdx = new Map();
   const iconOf = (path) => {
+    if (paths && path) {
+      if (!iconIdx.has(path)) { iconIdx.set(path, paths.length); paths.push(path); }
+      return iconIdx.get(path);
+    }
     if (!path || !skillCoords[path]) return undefined;
     if (!iconIdx.has(path)) {
       const c = skillCoords[path];
@@ -57,9 +67,11 @@ const buildTree = (t, version) => {
     }
     return iconIdx.get(path);
   };
-  const nodes = {};
+  const nodes = {}, quest = [];
   for (const [id, n] of Object.entries(t.nodes)) {
     if (id === "root") continue;
+    // bônus permanentes da campanha: o PoB põe no meio da árvore, mas não são pontos de passiva
+    if (n.isQuestReward) { quest.push(Number(id)); continue; }
     const g = groupOf(n.group);
     let x = null;
     let y = null;
@@ -101,7 +113,7 @@ const buildTree = (t, version) => {
   }));
   const frames = Object.fromEntries(Object.entries(t.spriteCoords?.["frame.webp"] ?? {}).map(([k, c]) => [k, [c.x, c.y, c.w, c.h]]));
   const sheets = Object.fromEntries(TREE_SHEETS.filter((f) => t.spriteCoords?.[f]).map((f) => [f.replace(".webp", ""), { url: `/art/tree/${f}`, ...sheetSize(t.spriteCoords[f]) }]));
-  return { version, bounds: { minX: t.min_x, minY: t.min_y, maxX: t.max_x, maxY: t.max_y }, radii, classes, nodes, icons, frames, sheets };
+  return { version, bounds: { minX: t.min_x, minY: t.min_y, maxX: t.max_x, maxY: t.max_y }, radii, classes, nodes, quest, icons, ...(paths ? { iconPaths: paths, frames: old.frames, sheets: old.sheets } : { frames, sheets }) };
 };
 
 const downloadTreeSheets = async (t, version) => {
@@ -224,6 +236,8 @@ const buildItemArt = async (bases) => {
   return out;
 };
 
+// o PoB 0.28 separou escudos e bordões em tipos próprios; o Codex e o trade continuam com os de antes
+const OLD_TYPE = { Buckler: ["Shield"], Targe: ["Shield"], "Crest Shield": ["Shield"], "Tower Shield": ["Shield"], Quarterstaff: ["Staff", "Warstaff"] };
 const buildBases = async () => {
   const bases = {};
   for (const f of BASE_FILES) {
@@ -244,8 +258,8 @@ const buildBases = async () => {
       if (!b?.name || bases[b.name]) continue;
       const def = b.armour ?? {};
       bases[b.name] = {
-        type: b.type,
-        sub: b.subType ?? null,
+        type: OLD_TYPE[b.type]?.[0] ?? b.type,
+        sub: b.subType ?? OLD_TYPE[b.type]?.[1] ?? null,
         lvl: b.req?.level ?? 0,
         tags: Object.keys(b.tags ?? {}).filter((k) => k !== "default"),
         ...(b.implicit ? { imp: b.implicit } : {}),
@@ -374,10 +388,12 @@ console.log("gemas", Object.keys(gems).length);
 const version = await latestTreeVersion();
 console.log("árvore", version);
 const rawTree = parseLuaTable(await get(`${REPO}/TreeData/${version}/tree.lua`));
-const tree = buildTree(rawTree, version);
+const oldTree = existsSync(join(OUT, "tree.json")) ? JSON.parse(readFileSync(join(OUT, "tree.json"), "utf8")) : {};
+const tree = buildTree(rawTree, version, oldTree);
 writeFileSync(join(OUT, "tree.json"), JSON.stringify(tree));
 const art = await buildArt(rawTree, version);
-writeFileSync(join(OUT, "art.json"), JSON.stringify(art));
+if (Object.keys(art.sprites).length) writeFileSync(join(OUT, "art.json"), JSON.stringify(art)); // sem folha nova, ficam os retratos que já temos
+if (tree.iconPaths) console.log("ícones da árvore: rode python3 scripts/tree-sheet.py <pasta TreeData/" + version + " do Path of Building>");
 await downloadTreeSheets(rawTree, version);
 console.log("artes", Object.keys(art.sprites).length, "classes", Object.keys(art.classes).length, "ascendências", Object.keys(art.asc).length);
 console.log("nós", Object.keys(tree.nodes).length, "ícones", tree.icons.length, "classes", tree.classes.map((c) => c.name).join(", "));

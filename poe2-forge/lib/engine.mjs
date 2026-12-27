@@ -727,7 +727,7 @@ function pickBase(game, type, { sub, imp } = {}) {
     if (b.type !== type) return false;
     if (sub !== undefined && b.sub !== sub) return false;
     if ((b.tags || []).some((t) => ["demigods", "not_for_sale", "runeforged"].includes(t))) return false;
-    if (/^Golden /.test(name)) return false;
+    if (/^(Golden|Enriched) /.test(name)) return false; // raras demais pra servir de sugestão
     if (["Amulet", "Ring", "Belt"].includes(type) && b.imp && /Modifier|Socketed|Quality|Skill Slot|Rarity|Converted|Runic Ward|Grants Skill/.test(b.imp)) return false;
     return true;
   });
