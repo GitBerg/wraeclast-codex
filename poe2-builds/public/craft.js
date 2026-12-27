@@ -2,6 +2,8 @@
 import * as E from "./vendor/crafted-exile/engine.js";
 import { analyseTarget, assign, counts, maxAffixes, FORGE_NAME } from "./craft-search.js";
 import { potential, condsOf } from "./craft-potential.js";
+import { lostOf, reconcile } from "./craft-own.js";
+import { initSheet, openSheet, sheetWants, sheetHtml, SHEET_ACT, gate, gateHtml } from "./craft-sheet.js";
 import { later, keepFocus } from "./repaint.js";
 import { ESS_PT, ESS_TIERS, ESS_FIX, ESS_EXTRA, ALLOYS, EMOTIONS, CATALYSTS, LEARN_SOURCES, artUrl } from "./craft-learn.js";
 import { CLASS_PT, CLASS_GROUPS, DEF_PT, RECIPES, CONCEPTS, RULES, SOURCES, explain, omenWhy, tierOf } from "./craft-text.js";
@@ -48,8 +50,8 @@ const priceTag = (name) => {
 // ---------- estado ----------
 const save = () => {
   try {
-    const { base, ilvl, conds, budget, basePrice, tab } = S;
-    localStorage.setItem(KEY, JSON.stringify({ base: base == null ? null : gd.bases[base].id, ilvl, conds, budget, basePrice, tab, live: S.live && { ...S.live, recalc: false } }));
+    const { base, ilvl, conds, budget, basePrice, tab, ownBudget, sheet } = S;
+    localStorage.setItem(KEY, JSON.stringify({ base: base == null ? null : gd.bases[base].id, ilvl, conds, budget, basePrice, tab, ownBudget, sheet: sheet && { ...sheet, busy: null }, live: S.live && { ...S.live, recalc: false } }));
   } catch {}
 };
 const restore = () => {
@@ -58,7 +60,9 @@ const restore = () => {
     if (!d) return;
     const b = d.base ? gd.baseById.get(d.base) : undefined;
     if (b === undefined) return;
-    Object.assign(S, { base: b, ilvl: d.ilvl, conds: d.conds ?? [], budget: d.budget ?? 300, basePrice: d.basePrice ?? 1, tab: d.tab ?? "plan" });
+    Object.assign(S, { base: b, ilvl: d.ilvl, conds: d.conds ?? [], budget: d.budget ?? 300, basePrice: d.basePrice ?? 1, tab: d.tab ?? "plan", ownBudget: d.ownBudget ?? 10 });
+    // ficha guardada só vale no mesmo dia: os preços e a cabeça da pessoa já são outros
+    if (d.sheet && Date.now() - d.sheet.at < 864e5) S.sheet = { ...d.sheet, res: d.sheet.res?.map((g) => ({ ...g, vbusy: false })) ?? null };
     if (d.live && gd.version === d.live.version) S.live = { ...d.live, outlook: null, busy: false };
   } catch {}
 };
@@ -112,7 +116,8 @@ const B = () => gd.bases[S.base];
 const pageKey = () => B().p;
 const est = (page = pageKey()) => !!gd.raw.pages[page].est;
 // mods do alvo cuja chance ninguém mediu
-const unknownConds = (conds = S.conds, base = S.base) => conds.filter((c) => { const p = gd.bases[base].p; const hit = gd.page(base).pool.map(([i]) => i).filter((i) => gd.norm(i) === c.norm && gd.mods[i].g === c.side && gd.mods[i].f[0] === c.family); return hit.length && hit.every((i) => gd.origin(p, i) === 2); });
+const flat = (conds) => [...new Map(conds.flatMap((c) => c.any ?? [c]).map((c) => [`${c.side}|${c.norm}`, c])).values()];
+const unknownConds = (conds = S.conds, base = S.base) => flat(conds).filter((c) => { const p = gd.bases[base].p; const hit = gd.page(base).pool.map(([i]) => i).filter((i) => gd.norm(i) === c.norm && gd.mods[i].g === c.side && gd.mods[i].f[0] === c.family); return hit.length && hit.every((i) => gd.origin(p, i) === 2); });
 const costHtml = (r, o) => (r.range ? `${money(r.range[0], o)} a ${money(r.range[1], o)}` : money(r.costPerSuccessEx, o));
 const engConds = (conds = S.conds) => conds.map((c) => ({ family: c.family, norm: c.norm, side: c.side, minTier: c.minTier }));
 const infoNow = () => analyseTarget(gd, S.base, S.ilvl, { conds: engConds() });
@@ -308,9 +313,49 @@ function startLive(i) {
   scrollTo({ top: 0 });
   updateOutlook();
 }
+// ---------- item que a pessoa só tem um ----------
+function startOwn({ f, g, routes, chance }) {
+  const item = E.cloneItem(f.item);
+  Object.assign(S, { base: item.base, ilvl: item.ilvl, results: null, err: null, stale: false, tab: "live", sheet: null });
+  S.live = { version: gd.version, own: true, name: f.item.name ?? null, title: `${f.item.name ?? f.base} · ${g.name}`, goal: g.name, conds: g.conds, item, routes, route: 0, restart: null, budget: (S.ownBudget ?? 10) * (divine() ?? 1), basePrice: 0, spent: 0, bases: 1, hist: [], outlook: null, asking: null, done: false, stopped: false, seed: E.randomSeed(), nonce: 0, now: f.now ?? null, value: g.value ?? null, chance0: chance, lostMods: [], ack: null, text: f.text, unknown: [] };
+  save();
+  updateOutlook();
+}
+async function ownOutlook(l) {
+  const token = (l.token = (l.token ?? 0) + 1);
+  l.recalc = true;
+  paintLive();
+  try {
+    const left = Math.max(0, l.budget - l.spent), req = { item: l.item, conds: l.conds, prices: prices(), budget: left }; // sem o valor de venda: a rota é a que mais chega na meta, e quem pesa o dinheiro é o gate
+    const missing = l.lostMods.length;
+    let { list } = await ask({ type: "own-outlook", params: l.routes, ...req });
+    if (L() !== l || l.token !== token) return;
+    let best = [...list].sort((a, b) => b.score - a.score)[0];
+    // as rotas do começo não servem mais pro item de agora: procura de novo a partir dele
+    if (left > 0 && (!best || best.chance < 0.03 || missing)) {
+      const { results } = await ask({ type: "own", req: { ...req, own: true, maxMs: 3000 } });
+      if (L() !== l || l.token !== token) return;
+      const same = results.filter((r) => !!r.params.safe === !!l.routes[0].safe), pick = same.length ? same : results.filter((r) => !r.params.safe).length && !l.routes[0].safe ? results : same;
+      l.risky = !same.length && results.length ? { chance: results[0].chance, lose: results[0].lose, routes: results.map((r) => r.params) } : null;
+      if (pick.length && (!best || pick[0].score > best.score)) { l.routes = pick.map((r) => r.params); l.route = 0; best = { i: 0, ...pick[0] }; }
+    } else l.risky = null;
+    l.route = best?.i ?? 0;
+    l.recalc = false;
+    l.outlook = best ?? { chance: 0, avg: 0 };
+    // a ficha já mostrou esta conta antes de começar: não pergunta de novo no primeiro passo
+    if (!l.hist.length && !l.ack && l.value != null) { const g = gate(l); if (g && !["over", "dead"].includes(g.why)) l.ack = { why: g.why, spent: 0 }; }
+  } catch (e) {
+    if (e.cancelled || L() !== l) return;
+    l.recalc = false;
+    l.outlook = { error: e.message };
+  }
+  save();
+  paintLive();
+}
 async function updateOutlook() {
   const l = L();
-  if (!l || l.done) return;
+  if (!l || l.done || l.stopped) return;
+  if (l.own) return ownOutlook(l);
   const token = (l.token = (l.token ?? 0) + 1);
   const next = nextOf();
   if (!next || next.c === "rebase") {
@@ -464,12 +509,12 @@ const applyFixed = (a) => eng.run(L().item, { c: a.c, o: a.o, n: L().nonce++, p:
 function commit(a, item, sim = false) {
   const l = L();
   const c = eng.byId.get(a.c);
-  const names = a.c === "reveal" || a.c === "reforge" ? [] : a.c === "rebase" ? ["Fresh base"] : [c.name, ...(a.o ?? []).map((o) => E.OMEN_BY_ID.get(o).name)];
+  const names = ["reveal", "reforge", "outro"].includes(a.c) ? [] : a.c === "rebase" ? ["Fresh base"] : [c.name, ...(a.o ?? []).map((o) => E.OMEN_BY_ID.get(o).name)];
   const p = prices();
   p.ex["Fresh base"] = l.basePrice;
   const cost = names.reduce((t, n) => t + (E.priceOf(p, n) ?? 0), 0);
   const before = l.item;
-  l.hist.push({ c: a.c, name: a.c === "rebase" ? "Base nova" : c.name, omens: names.slice(1), cost, prev: before, spent: l.spent, bases: l.bases, route: l.route, good: [goodSet(before).size, goodSet(item).size], sim });
+  l.hist.push({ c: a.c, name: a.c === "rebase" ? "Base nova" : c?.name ?? "Fora do plano", omens: names.slice(1), cost, prev: before, spent: l.spent, bases: l.bases, route: l.route, good: [goodSet(before).size, goodSet(item).size], sim });
   // o histórico guarda o item inteiro só dos últimos passos (desfazer); o resto fica resumido
   if (l.hist.length > 60) delete l.hist[l.hist.length - 61].prev;
   l.item = item;
@@ -478,6 +523,7 @@ function commit(a, item, sim = false) {
   l.asking = null;
   l.switched = false;
   l.done = !assign(gd, item, liveInfos()).unmet.length;
+  if (l.own) l.lostMods = lostOf(gd, item, l.conds).map((x) => x.norm);
   save();
   paintLive();
   updateOutlook();
@@ -563,8 +609,11 @@ function outlookHtml(next) {
     ${cheaper ? `<div class="verdict bad"><b>Este item já é brick.</b> Terminar daqui custa mais que recomeçar.<button class="btn small" data-cf="scrap">Descartar e recomeçar</button></div>` : left <= 0 ? '<div class="verdict bad"><b>Orçamento estourado.</b> É a hora de parar, ou de decidir com calma um valor novo.</div>' : o.inBudget < 0.15 ? '<div class="verdict mid"><b>Chance baixa.</b> Parar agora evita perder o resto do orçamento.</div>' : l.recalc ? '<div class="verdict" style="border-color:transparent"><span class="spinner"></span> recalculando…</div>' : '<div class="verdict ok"><b>Vale continuar.</b></div>'}`;
 }
 
+const histHtml = (l) => `${l.hist.length ? `<ol>${[...l.hist].reverse().slice(0, 40).map((h) => `<li>${icon(h.name === "Base nova" ? "Fresh base" : h.name)}<span>${esc(h.name)}${h.omens.length ? `<small>+ ${esc(h.omens.join(", "))}</small>` : ""}</span><b class="${h.good[1] > h.good[0] ? "up" : h.good[1] < h.good[0] ? "down" : ""}">${h.good[1]}/${l.conds.length}</b></li>`).join("")}</ol>` : '<p class="muted small">Cada orb usado aparece aqui, com quantos mods do alvo o item ficou.</p>'}`;
 function liveHtml() {
   const l = L();
+  // a ficha e o craft de item próprio são os mesmos do overlay, numa coluna
+  if (S.sheet || l?.own) return `${tabsHtml()}<div class="own-page"><section class="stage panel own-main ov">${S.sheet ? sheetHtml() : ownHtml()}</section>${S.sheet ? "" : `<aside class="live-side">${itemCardHtml(l.item, goodSet())}<div class="stage panel hist"><div class="section-title">Histórico</div>${histHtml(l)}</div></aside>`}</div>`;
   if (!l) return `${tabsHtml()}<div class="empty panel big-empty"><h3>Nenhum craft em andamento</h3><p>Em <b>Planejar</b>, escolha o alvo, ache a rota e clique em “Começar passo a passo”. Aqui o Codex diz qual orb usar, você conta o que veio e ele recalcula.</p><button class="btn gold" data-cf="tab" data-v="plan">Ir pra Planejar</button></div>`;
   const next = l.done ? null : nextOf();
   const good = goodSet();
@@ -585,11 +634,11 @@ function liveHtml() {
       <div class="next-go"><button class="btn gold" data-cf="use">${next.c === "rebase" ? "Peguei outra base" : "Usei, contar o que veio"}</button>${next.c === "rebase" ? "" : '<button class="btn ghost" data-cf="sim" title="Sorteia um resultado com as mesmas chances do jogo, sem gastar nada">Simular o resultado</button>'}${l.hist.length ? `<button class="btn ghost" data-cf="undo" ${l.hist.at(-1).prev ? "" : "disabled"}>Desfazer</button>` : ""}</div>
       ${optionsHtml(next)}</div>`;
   }
-  const want = l.conds.map((c) => ({ c, ok: !assign(gd, l.item, analyseTarget(gd, l.item.base, l.item.ilvl, { conds: [c] }).infos).unmet.length }));
-  return `${tabsHtml()}<div class="live-grid"><aside class="live-side">${itemCardHtml(l.item, good)}<div class="stage panel goals"><div class="section-title">Alvo</div>${want.map((w) => `<div class="goal ${w.ok ? "ok" : ""}"><i>${w.ok ? "✓" : ""}</i><span>${nm(w.c.norm)}</span><small>${w.c.minTier === 1 ? "T1" : `T${w.c.minTier}+`}</small></div>`).join("")}</div></aside>
+  const want = goalState(l);
+  return `${tabsHtml()}<div class="live-grid"><aside class="live-side">${itemCardHtml(l.item, good)}<div class="stage panel goals"><div class="section-title">Alvo</div>${want.map((w) => `<div class="goal ${w.ok ? "ok" : ""}"><i>${w.ok ? "✓" : ""}</i><span>${condName(w.c)}</span><small>${condTier(w.c)}</small></div>`).join("")}</div></aside>
     <section class="stage panel live-main">${main}</section>
     <aside class="live-side"><div class="stage panel outlook"><div class="section-title">Vale continuar?</div>${outlookHtml(next)}<div class="center">${priceNote()}</div></div>
-      <div class="stage panel hist"><div class="section-title">Histórico</div>${l.hist.length ? `<ol>${[...l.hist].reverse().slice(0, 40).map((h) => `<li>${icon(h.name === "Base nova" ? "Fresh base" : h.name)}<span>${esc(h.name)}${h.omens.length ? `<small>+ ${esc(h.omens.join(", "))}</small>` : ""}</span><b class="${h.good[1] > h.good[0] ? "up" : h.good[1] < h.good[0] ? "down" : ""}">${h.good[1]}/${l.conds.length}</b></li>`).join("")}</ol>` : '<p class="muted small">Cada orb usado aparece aqui, com quantos mods do alvo o item ficou.</p>'}<button class="btn small ghost" data-cf="quit">Encerrar este craft</button></div></aside></div>`;
+      <div class="stage panel hist"><div class="section-title">Histórico</div>${histHtml(l)}<button class="btn small ghost" data-cf="quit">Encerrar este craft</button></div></aside></div>`;
 }
 const paintLive = () => {
   if (ctx.state.view === "craft" && S.tab === "live") paint();
@@ -616,25 +665,45 @@ export function pasteItem(text, quiet = false, anywhere = false) {
     if (!quiet) ctx.alertBox(`Não reconheci o item: ${e.message}. Copie com Ctrl+C dentro do jogo, com o jogo em inglês.`);
     return false;
   }
+  if (l.stopped) return false;
+  if (l.own && r.item.base === l.item.base && l.name && r.item.name && r.item.name !== l.name) {
+    ctx.alertBox(`Este é outro item (${r.item.name}). O craft aberto é do ${l.name}. Pra trocar, aperte Ctrl+X nele.`, "info", 6000);
+    return quiet; // no overlay, não abre a conferência por cima do craft
+  }
   if (r.item.base !== l.item.base) {
     if (!quiet) ctx.alertBox(`Esse item é ${gd.bases[r.item.base].n}, mas o craft é de ${gd.bases[l.item.base].n}.`);
     return false;
   }
   if (r.warnings.some((w) => /Unrecognised modifier/.test(w))) ctx.alertBox("Um mod do item colado não foi reconhecido e ficou de fora. Confira a lista.", "error", 6000);
+  reconcile(gd, l.item, r.item);
+  l.text = text;
+  if (l.own && !l.name && r.item.name) l.name = r.item.name; // o mágico virou raro e ganhou nome
   const same = JSON.stringify(r.item.mods.map((m) => m.m).sort()) === JSON.stringify(l.item.mods.map((m) => m.m).sort()) && r.item.rarity === l.item.rarity;
   if (same) {
     if (!quiet) ctx.alertBox("O item colado é igual ao que já está aqui. Use a moeda no jogo e copie de novo.", "info", 4000);
     return false;
   }
-  const a = l.asking?.a ?? nextOf();
+  const a = l.asking?.a ?? nextOf() ?? (l.own ? { c: "outro" } : null);
   if (!a) return false;
   // item normal depois de um que tinha mods = base nova
-  commit(r.item.rarity === "normal" ? { c: "rebase" } : a, r.item);
+  commit(r.item.rarity === "normal" && !l.own ? { c: "rebase" } : a, r.item);
   ctx.alertBox("Item lido do jogo.", "info", 2000);
   return true;
 }
 
 // ---------- lucro ----------
+// mod do alvo do jeito que o trade procura: texto e valor mínimo do tier de cada linha ("Adds # to #" usa a média)
+const minsOf = (mod, val) => { let k = 0; const lines = mod.t.split("\n"); return { text: lines.map((ln) => ln.replace(/\{\d+\}/g, "1")).join("\n"), min: lines.map((ln) => { const v = [...ln.matchAll(/\{(\d+)\}|(\d+(?:\.\d+)?)/g)].map((x) => (x[1] !== undefined ? val(k++) : Number(x[2]))); return v.length ? (/^Adds/.test(ln) && v.length > 1 ? (v[0] + v[1]) / 2 : v[0]) : null; }) }; };
+function marketMod(c, base) {
+  const key = gd.bases[base].p, i = gd.page(base).pool.map(([k]) => k).find((k) => gd.norm(k) === c.norm && gd.mods[k].g === c.side && gd.tier(key, k)?.tier === c.minTier), mod = gd.mods[i];
+  const m = minsOf(mod, (k) => mod.r[k]?.[0] ?? 0);
+  // o mesmo mod já guardado no outro lado: o trade soma os dois
+  const twin = S.sheet?.item?.base === base ? S.sheet.rows.find((r) => r.keep && r.norm === c.norm) : null;
+  if (twin) { const t = keptMod(S.sheet.item, twin); m.min = m.min.map((v, k) => (v == null || t.min[k] == null ? v : v + t.min[k])); }
+  return m;
+}
+const keptMod = (item, r) => { const v = item.mods[r.i].v; return minsOf(gd.mods[r.m], (k) => Math.floor((v[k] ?? 0) * 0.9 * 10) / 10); };
+
 const recipeConds = (r) => r.mods.map(([norm, minTier]) => {
   const b = gd.findBase(r.base);
   const i = gd.page(b).pool.find(([k]) => gd.norm(k) === norm)?.[0];
@@ -676,18 +745,7 @@ async function calc(id) {
     m.busy = "market";
     repaintIf("profit");
     const key = gd.bases[r.base].p;
-    const mods = r.conds.map((c) => {
-      const i = gd.page(r.base).pool.map(([k]) => k).find((k) => gd.norm(k) === c.norm && gd.mods[k].g === c.side && gd.tier(key, k)?.tier === c.minTier);
-      const mod = gd.mods[i];
-      let k = 0;
-      const lines = mod.t.split("\n");
-      // valor mínimo de cada linha do mod; "Adds # to #" usa a média, como no trade
-      const min = lines.map((ln) => {
-        const v = [...ln.matchAll(/\{(\d+)\}|(\d+(?:\.\d+)?)/g)].map((x) => (x[1] !== undefined ? mod.r[k++]?.[0] ?? 0 : Number(x[2])));
-        return v.length ? (/^Adds/.test(ln) && v.length > 1 ? (v[0] + v[1]) / 2 : v[0]) : null;
-      });
-      return { text: lines.map((ln) => ln.replace(/\{\d+\}/g, "1")).join("\n"), min };
-    });
+    const mods = r.conds.map((c) => marketMod(c, r.base));
     const res = await ctx.api("/api/craft/market", { method: "POST", body: { league: ctx.state.league, base: gd.bases[r.base].n, mods } });
     Object.assign(m, res, { err: res.value ? "" : "Nenhuma oferta com preço em moeda conhecida." });
   } catch (e) {
@@ -855,6 +913,16 @@ async function runSearch() {
   }
 }
 const ACT = {
+  ...SHEET_ACT,
+  ownstop: () => { const l = L(); l.stopped = true; l.asking = null; save(); },
+  ownresume: () => { L().stopped = false; save(); updateOutlook(); },
+  ownkeep: (v) => { L().ack = { why: v, spent: L().spent }; save(); },
+  ownmore: (v) => { const l = L(); l.budget += Number(v) * (divine() ?? 1); l.ack = null; save(); updateOutlook(); },
+  ownspent: (v) => { const l = L(); l.spent = Math.max(0, l.spent + Number(v) * (divine() ?? 1)); save(); updateOutlook(); },
+  ownrisk: () => { const l = L(); l.routes = l.risky.routes; l.route = 0; l.risky = null; save(); updateOutlook(); },
+  ownprice: () => { document.dispatchEvent(new CustomEvent("codex-price", { detail: L().text })); return false; }, // quem mostra é o overlay
+  ownagain: () => { openSheet(L().text); },
+  ownend: () => { S.live = null; S.tab = "plan"; save(); },
   learnPart: (v) => { S.learnPart = v; S.learnQ = ""; paint(); },
   tab: (v) => { S.tab = v; save(); if (v === "live" && S.live && !S.live.outlook) updateOutlook(); if (v === "profit" && !S.saved) loadSaved(); },
   recipe: (v) => { const r = RECIPES.find((x) => x.id === v); loadSpec({ base: gd.findBase(r.base), ilvl: r.ilvl, conds: recipeConds(r) }); },
@@ -925,6 +993,8 @@ const loadSaved = () => ctx.api("/api/crafts").then((l) => { S.saved = l; repain
 
 export function initCraft(c) {
   ctx = c;
+  Object.defineProperty(S, "league", { value: () => ctx.state.league, enumerable: false });
+  initSheet({ S, gd: () => gd, eng: () => eng, esc, money, pct, icon, prices, divine, ask, api: (...a) => ctx.api(...a), save, stopWorker, start: startOwn, marketMod, keptMod, repaint: () => { if (ctx.state.view === "craft" && S.tab === "live") paint(); } });
   document.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-cf]");
     if (!t || t.disabled) return;
@@ -988,9 +1058,14 @@ export async function renderCraft() {
 export const craftLive = () => !!(S.live && !S.live.done && S.tab === "live" && ctx.state.view === "craft");
 
 // ---------- overlay do aplicativo ----------
-export const craftReady = async () => { await ensure(); if (S.live && !S.live.outlook) updateOutlook(); };
+export const craftReady = async () => { await ensure(); if (S.live && !S.sheet && !S.live.outlook) updateOutlook(); };
 export const craftPotential = async (text, wants) => { await ensure(); return potential(gd, text, { wants }); };
-export const craftBusy = () => !!(L() && !L().done && L().hist.length);
+export const craftBusy = () => !!(L() && !L().done && !L().stopped && L().hist.length);
+export { sheetWants as craftWants };
+let taking = false;
+export const craftOpening = () => { taking = true; };
+/** Ctrl+X ou botão: abre a ficha deste item. */
+export async function craftTake(text, wants) { try { await ensure(); openSheet(text, wants); } finally { taking = false; } S.tab = "live"; save(); if (ctx.state.view === "craft") paint(); return S.sheet; }
 // Continua o item que a pessoa já tem: acha a rota a partir dele e abre o passo a passo.
 export async function craftFromItem(pot, onProgress) {
   await ensure();
@@ -1006,12 +1081,43 @@ export async function craftFromItem(pot, onProgress) {
   if (ctx.state.view === "craft") paint();
   updateOutlook();
 }
+const condName = (c) => (c.any ? `Mais um ${c.side === "prefix" ? "prefixo" : "sufixo"}: ${c.any.map((x) => nm(x.norm).replace(/^[+#%\s]+(increased |to )?/, "")).slice(0, 4).join(", ")}${c.any.length > 4 ? "…" : ""}` : nm(c.norm));
+const condTier = (c) => (c.any ? "" : c.minTier === 1 ? "T1" : `T${c.minTier}+`);
+// cada mod do item só conta pra um alvo: dois "mais um prefixo" pedem dois mods diferentes
+function goalState(l = L()) {
+  const open = new Set(assign(gd, l.item, liveInfos()).unmet.map((u) => u.cond));
+  return l.conds.map((c) => ({ c, ok: !open.has(c) }));
+}
+const goalsHtml = (l) => `<div class="ov-goals">${goalState(l).map(({ c, ok }) => `<div class="goal ${ok ? "ok" : ""}"><i>${ok ? "✓" : ""}</i><span>${condName(c)}</span><small>${condTier(c)}</small></div>`).join("")}</div>`;
+function stepHtml(next) {
+  const l = L(), c = eng.byId.get(next.c), x = explain(next.c, c.name), mark = next.p !== undefined && c.interactiveMod ? l.item.mods[next.p] : null;
+  const cost = [c.name, ...(next.o ?? []).map((o) => E.OMEN_BY_ID.get(o).name)].reduce((t, n) => t + (E.priceOf(prices(), n) ?? 0), 0), risk = l.own ? E.riskOf(gd, l.item, liveInfos(), next) : 0;
+  return `${(next.o ?? []).map((i) => E.OMEN_BY_ID.get(i)).map((om) => `<div class="ov-step">${icon(om.name)}<div><b>Ative antes: ${esc(om.name)}</b><p>${esc(omenWhy(om.id))}</p></div></div>`).join("")}
+    <div class="ov-step main">${icon(next.c === "rebase" ? "Fresh base" : c.name, "xl")}<div><b>${next.c === "rebase" ? "Descarte e pegue outra base" : next.c === "reforge" ? "Reforje na bancada do Varric" : next.c === "reveal" ? "Revele no Poço das Almas" : `Use ${esc(c.name)}`}</b><p>${esc(x.what)}${l.own && cost ? ` Este passo custa ${money(cost, { small: true })}` : ""}</p></div></div>
+    ${mark ? `<p class="ov-sub"><b>Marque este mod:</b> ${esc(E.modLines(gd, mark).join(" / "))}</p>` : ""}${next.c === "reveal" ? `<p class="ov-sub"><b>Escolha, se aparecer:</b> ${flat(goalState(l).filter((g) => !g.ok).map((g) => g.c)).map((c2) => nm(c2.norm)).join(", ")}</p>` : ""}${risk ? `<div class="warn-box">${pct(risk)} de chance de tirar um mod bom.</div>` : ""}`;
+}
+function ownHtml() {
+  const l = L(), o = l.outlook, left = l.budget - l.spent;
+  const bar = `<div class="own-b"><div><i style="width:${Math.min(100, (l.spent / l.budget) * 100)}%" class="${l.spent / l.budget >= 0.75 ? "hot" : ""}"></i></div><span>Gasto <b>${money(l.spent, { small: true })}</b></span><span>de <b>${money(l.budget, { small: true })}</b></span>${l.done || l.stopped ? "" : `<em title="Usou outra moeda ou pagou outro preço? Acerte aqui.">acertar <button type="button" data-cf="ownspent" data-v="-1" aria-label="Gastei 1 div a menos">−</button><button type="button" data-cf="ownspent" data-v="1" aria-label="Gastei 1 div a mais">+</button></em>`}</div>`;
+  const head = `<div class="sh-h"><h3 class="r-${l.item.rarity}">${esc(l.name ?? gd.bases[l.item.base].n)}</h3><p class="ov-sub">${esc(l.goal)}${l.value ? ` · pronto, pedem ${money(l.value, { small: true })}` : ""}</p></div>${bar}`;
+  const sell = window.codexApp?.overlay ? '<button type="button" class="btn small" data-cf="ownprice">Ver quanto pedem nele agora</button>' : "";
+  if (l.done) return `${head}<div class="verdict ok"><b>Meta alcançada!</b> Pare aqui e venda, ou suba a meta com o que sobrou.</div>${goalsHtml(l)}<div class="gate-b">${sell}<button type="button" class="btn small gold" data-cf="ownagain">Melhorar mais</button></div><button type="button" class="linkish sh-x" data-cf="ownend">Encerrar</button>`;
+  if (l.stopped) return `${head}<div class="verdict mid"><b>Você parou aqui.</b> Sobraram ${money(Math.max(0, left), { small: true })} do que separou.</div>${goalsHtml(l)}<div class="gate-b">${sell}<button type="button" class="btn small ghost" data-cf="ownresume">Voltar ao craft</button></div><button type="button" class="linkish sh-x" data-cf="ownend">Encerrar</button>`;
+  const next = nextOf(), g = !l.recalc && gate(l);
+  const stats = o && !o.error ? `<div class="ov-cost three ${l.recalc ? "calc" : ""}"><span>Chance com o que sobra<b>${o.chance > 0.99 ? "&gt;99%" : pct(o.chance)}</b></span><span>Falta gastar, em média<b>${money(o.avg, { small: true })}</b></span></div>` : o?.error ? `<div class="warn-box">Não consegui recalcular: ${esc(o.error)}</div>` : '<p class="ov-sub"><span class="spinner"></span> calculando a partir do item atual…</p>';
+  const lost = l.lostMods.length ? `<p class="own-lost">Saiu do item: ${l.lostMods.map(nm).join(", ")}</p>` : "";
+  if (g) return `${head}${lost}${stats}${gateHtml(g)}${l.risky && g.why === "dead" ? `<p class="ov-tip">Sem arriscar, acabou. Aceitando risco ainda há ${pct(l.risky.chance)} de chance, com ${pct(l.risky.lose)} de perder um mod bom.</p><button type="button" class="btn small" data-cf="ownrisk">Arriscar</button>` : ""}${goalsHtml(l)}`;
+  return `${head}${lost}${next && o ? stepHtml(next) : ""}${stats}${goalsHtml(l)}<p class="ov-tip">Usou? Aperte <kbd>Ctrl</kbd>+<kbd>C</kbd> no item: o próximo passo aparece aqui.</p><div class="gate-b"><button type="button" class="btn small ghost" data-cf="ownstop">Parar aqui</button>${l.hist.at(-1)?.prev ? '<button type="button" class="btn small ghost" data-cf="undo">Desfazer leitura</button>' : ""}</div>`;
+}
 export function craftOverlay() {
   const l = L();
-  if (!l) return '<p class="ov-empty">Nenhum craft em andamento. Em Craft → Planejar, ache a rota e clique em “Começar passo a passo”.</p>';
+  if (taking) return '<p class="ov-empty"><span class="spinner"></span> lendo o item…</p>';
+  if (S.sheet) return sheetHtml();
+  if (l?.own) return ownHtml();
+  if (!l) return '<p class="ov-empty">Nenhum craft em andamento. Achou um item bom? Passe o mouse nele, aperte <kbd>Ctrl</kbd>+<kbd>C</kbd> e depois <kbd>Ctrl</kbd>+<kbd>X</kbd>. Pra fazer do zero, use Craft → Planejar no Codex.</p>';
   const next = l.done ? null : nextOf();
   const good = goodSet();
-  const goals = `<div class="ov-goals">${l.conds.map((c) => { const ok = !assign(gd, l.item, analyseTarget(gd, l.item.base, l.item.ilvl, { conds: [c] }).infos).unmet.length; return `<div class="goal ${ok ? "ok" : ""}"><i>${ok ? "✓" : ""}</i><span>${nm(c.norm)}</span><small>${c.minTier === 1 ? "T1" : `T${c.minTier}+`}</small></div>`; }).join("")}</div>`;
+  const goals = goalsHtml(l);
   const head = `<p class="ov-sub">${esc(gd.bases[l.item.base].n)} · ${good.size} de ${l.conds.length} no item · gasto ${money(l.spent, { small: true })}</p>`;
   if (l.done) return `${head}<div class="verdict ok"><b>Item pronto!</b> Todos os mods do alvo estão nele.</div>${goals}`;
   if (!next) return `${head}<div class="verdict bad"><b>Não dá mais pra terminar este item.</b><button class="btn small" data-cf="scrap">Descartar e recomeçar</button></div>${goals}`;

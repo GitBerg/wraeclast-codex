@@ -1,13 +1,13 @@
 import { SLOT_PT as SLOT, ROMAN } from "./slots.js";
 // Overlay do aplicativo, lado da janela principal: monta o conteúdo, recebe os cliques e trata o item copiado no jogo.
-import { craftReady, craftOverlay, craftAct, craftPotential, craftFromItem, craftBusy, pasteItem, money } from "./craft.js";
+import { craftTake, craftOpening, craftWants, craftReady, craftOverlay, craftAct, craftPotential, craftFromItem, craftBusy, pasteItem, money } from "./craft.js";
 import { fits } from "./craft-potential.js";
 import { campaignData, gemsHtml, levelOf, nextHtml, setLevel, span, stepHtml } from "./campaign.js";
 import { inCampaign, marketOpen, overlayKinds, setMarket } from "./phase.js";
 import { bounds, RANGES } from "./range.js";
 import { juiceReady, juiceOverlay, juiceAct, juiceCheckText, farmPlusOne, juiceGo } from "./juice.js";
 
-const LABEL = { last: ["Abrir e recolher o overlay", "Reabre o último que você usou. É o mesmo que clicar na barrinha."], item: ["Conferir item", "O que você copiar com Ctrl+C: melhora ou piora seu personagem, preço de moeda, risco da waystone, e quanto vende um parecido."], craft: ["Craft passo a passo", "Qual orb usar agora, com o item lido do Ctrl+C."], temple: ["Templo", "A planta que você gerou, pra marcar cada sala que colocar."], genesis: ["Genesis Tree", "Os nós do seu plano, por ramo."], search: ["Baú", "Triagem: junta vários itens e diz o que usar, vender ou jogar fora. Também tem as buscas prontas."], build: ["Minha build", "Na campanha, o que trocar no seu nível. Depois, gemas e peças mais longe da build."], farm: ["Meu farm", "Cronômetro e mapas da sessão."], prices: ["Preços na tela", "Com o baú ou o inventário aberto: mostra embaixo de cada moeda, runa, essência e fragmento quanto vale. Aperte de novo pra esconder."], map: ["Somar 1 mapa", "Conta um mapa sem abrir nada."] };
+const LABEL = { last: ["Abrir e recolher o overlay", "Reabre o último que você usou. É o mesmo que clicar na barrinha."], item: ["Conferir item", "O que você copiar com Ctrl+C: melhora ou piora seu personagem, preço de moeda, risco da waystone, e quanto vende um parecido."], craft: ["Craft passo a passo", "Qual orb usar agora, com o item lido do Ctrl+C."], temple: ["Templo", "A planta que você gerou, pra marcar cada sala que colocar."], genesis: ["Genesis Tree", "Os nós do seu plano, por ramo."], search: ["Baú", "Triagem: junta vários itens e diz o que usar, vender ou jogar fora. Também tem as buscas prontas."], build: ["Minha build", "Na campanha, o que trocar no seu nível. Depois, gemas e peças mais longe da build."], farm: ["Meu farm", "Cronômetro e mapas da sessão."], prices: ["Preços na tela", "Com o baú ou o inventário aberto: mostra embaixo de cada moeda, runa, essência e fragmento quanto vale. Aperte de novo pra esconder."], take: ["Craftar este item", "Com o mouse no item: Ctrl+C e, em seguida, este atalho. Abre a ficha dele com o que buscar, a chance e quanto gastar. Só funciona com o jogo na frente."], map: ["Somar 1 mapa", "Conta um mapa sem abrir nada."] };
 let c = null, kind = null, sent = "", item = null, turn = 0, build = null, busy = false;
 const esc = (s) => c.esc(s);
 const n1 = (v) => (Math.round(v * 10) / 10).toLocaleString("pt-BR");
@@ -117,9 +117,23 @@ const handPt = (s, n) => `${SLOT[s] ?? s}${n && /^Weapon [12]$/.test(s) ? `, set
 const short = (t) => t.replace(/^[+#%\s]+(increased |to )?/, "").replace(/\n/g, " / ");
 const potWhy = (p) => { const l = p.good.map((g) => `${short(g.norm)} T${g.tier}`).join(" e "); return `${l}${p.good.some((g) => g.build) ? ", que a sua build pede" : p.good.length > 1 ? ", dois mods disputados" : ", mod disputado"}`; };
 const wantsOf = (r) => [...new Set((r.guide?.rows ?? []).flatMap((x) => x.mods ?? []))];
+// raro bom que a pessoa achou: leva pra ficha de craft
+const canTake = (r) => !inCampaign() && r.kind === "gear" && ["RARE", "MAGIC", "NORMAL"].includes(r.item.rarity) && !r.unidentified && !/^(Corrupted|Mirrored|Sanctified)$/m.test(item.text) && !/^Item Class: (Jewels|.*Flasks|Charms|Waystones|Tablet)/.test(item.text);
+const takeBtn = () => '<button type="button" class="pot" data-ov="take"><i>⚒</i><span><b>Craftar este item</b><small>O que buscar, a chance e quanto gastar</small></span><em>Ctrl+X</em></button>';
+async function take(text) {
+  if (!text || !/^Item Class: /.test(text)) { await c.desk.overlay.show("item"); return c.desk.overlay.toast("Passe o mouse no item, aperte Ctrl+C e depois o atalho."); }
+  takenAt = Date.now();
+  turn++; // a conferência que estava chegando não abre por cima
+  const wants = item?.text === text && item.r ? wantsOf(item.r) : [];
+  craftOpening();
+  await c.desk.overlay.show("craft");
+  await craftTake(text, wants);
+  if (!wants.length) c.api("/api/item/check", { method: "POST", body: { text, league: c.state.league } }).then((r) => { craftWants(text, wantsOf(r)); paint(); }).catch(() => {});
+}
+let takenAt = 0;
 function potBox() {
   const p = item.pot;
-  if (!p) return "";
+  if (!p) return item.r && canTake(item.r) ? takeBtn() : "";
   const u = (item.potUi ??= {});
   const top = `<button type="button" class="pot ${u.open ? "open" : ""}" data-ov="pot" aria-expanded="${!!u.open}"><i>⚒</i><span><b>Potencial de craft</b><small>${esc(potWhy(p))}</small></span><em>${u.open ? "Fechar" : "Craftar"}</em></button>`;
   if (!u.open) return top;
@@ -372,6 +386,7 @@ async function act(d) {
   busy = true;
   try {
     if (d.ov === "map") { await juiceReady(); const n = farmPlusOne(); c.desk.overlay.toast(n ? `Mapa ${n} contado.` : "Nenhuma sessão de farm aberta."); if (!n && !kind) await c.desk.overlay.show("farm"); }
+    else if (d.ov === "take") await take(d.text ?? item?.text);
     else if (d.ov === "tri") { Q.on = !Q.on; keepQ(); if (Q.on) pump(); }
     else if (d.ov === "trimin") { Q.min = Number(d.v); keepQ(); }
     else if (d.ov === "trirm") { Q.list = Q.list.filter((x) => String(x.id) !== d.v); keepQ(); }
@@ -404,6 +419,7 @@ async function act(d) {
   paint();
 }
 export async function overlayItem(text) {
+  if (Date.now() - takenAt < 1500) return;
   if (kind === "craft" && pasteItem(text, true, true)) return paint();
   if (Q.on && marketOpen()) { addToTriage(text); if (!kind && !(await c.desk.overlay.state()).barNow) await c.desk.overlay.show("search"); return; }
   const st = await c.desk.overlay.state();
@@ -428,6 +444,7 @@ export function initOverlay(ctx) {
   setTimeout(warmIcons, 15000);
   c.desk.overlay.onState(opened);
   c.desk.overlay.onDo(act);
+  document.addEventListener("codex-price", async (e) => { await c.desk.overlay.show("item"); await readItem(e.detail); if (!item?.price) readPrice(); });
   c.desk.overlay.state().then((s) => s.kind && opened(s.kind)); // tela recarregada com o overlay aberto
   setInterval(() => paint(), 700);
   if (Q.on || Q.list.some((x) => x.st !== "done" && !x.err)) pump();
@@ -442,7 +459,7 @@ export async function overlayPane(el) {
     <label class="check-line"><input type="checkbox" data-ovs="on" ${s.on ? "checked" : ""}> Usar o overlay</label>
     <label class="check-line"><input type="checkbox" data-ovs="auto" ${s.auto ? "checked" : ""} ${s.on ? "" : "disabled"}> Mostrar a conferência quando eu copiar um item no jogo</label><label class="check-line"><input type="checkbox" data-ovs="autoPrice" ${s.autoPrice ? "checked" : ""} ${s.on ? "" : "disabled"}> Já buscar o preço de parecidos no trade</label><label class="check-line"><input type="checkbox" data-ovs="shade" ${s.shade ? "checked" : ""} ${s.on ? "" : "disabled"}> Escurecer o jogo na conferência e recolher quando eu clicar fora</label><p class="muted small">Aberta pelo Ctrl+C, ela também recolhe sozinha em 15 segundos se o mouse não estiver nela. As outras abas não escurecem nada, porque você usa enquanto joga.</p><div class="section-title">Barrinha recolhida</div><div class="seg" role="group" aria-label="Quando mostrar a barrinha">${[["game", "Só no jogo"], ["always", "Sempre"], ["off", "Não mostrar"]].map(([k, l]) => `<button type="button" class="${s.bar === k ? "on" : ""}" aria-pressed="${s.bar === k}" data-ovbar="${k}" ${s.on ? "" : "disabled"}>${l}</button>`).join("")}</div><p class="muted small">${s.bar === "always" ? "O overlay fica por cima de qualquer programa." : "Saiu do jogo com Alt+Tab, o overlay some. Voltou, ele reaparece como estava."}</p>
     <div class="section-title">Atalhos</div><div class="ov-keys">${Object.entries(LABEL).filter(([k]) => !s.hide.includes(k)).map(([k, [t, d]]) => `<div class="ov-key"><div><b>${t}</b><small>${d}</small>${s.on && s.failed.includes(k) ? '<small class="bad-txt">Outro programa já usa este atalho. Troque.</small>' : ""}</div><button class="btn small ghost" data-ovk="${k}" ${s.on ? "" : "disabled"} title="Clique e aperte o novo atalho">${keyName(s.keys[k])}</button></div>`).join("")}</div>
-    <div class="section-title">Abas do overlay</div><div class="ov-hide">${Object.entries(LABEL).filter(([k]) => !["last", "item", "prices", "map"].includes(k)).map(([k, [t]]) => `<label class="check-line"><input type="checkbox" data-ovhide="${k}" ${s.hide.includes(k) ? "" : "checked"} ${s.on ? "" : "disabled"}> ${t}</label>`).join("")}</div><p class="muted small">Desmarque o que você não usa: some a aba e o atalho dela. Conferir item fica sempre, porque é onde o Ctrl+C abre.</p><div class="section-title">Preços na tela</div><div class="seg" role="group" aria-label="Moeda dos preços na tela">${[["exalted", "Exalted"], ["divine", "Divine"], ["chaos", "Chaos"]].map(([k, l]) => `<button type="button" class="${s.unit === k ? "on" : ""}" aria-pressed="${s.unit === k}" data-ovunit="${k}" ${s.on ? "" : "disabled"}>${l}</button>`).join("")}</div><p class="muted small">Cada aperto do atalho tira uma foto da tela, reconhece os itens pelo desenho e mostra o preço de uma unidade no poe.ninja. A foto não sai do seu PC. Equipamento raro não entra: pra ele, use Ctrl+C.${s.prices ? "" : " Na campanha, só depois do Ato 4."}</p><div class="section-title">Aparência</div><div class="ov-look"><label class="field">Opacidade<input type="range" min="40" max="100" step="5" value="${s.opacity}" data-ovs="opacity" title="A conferência com fundo escurecido é sempre sólida"></label><label class="field">Tamanho<input type="range" min="80" max="140" step="5" value="${s.size}" data-ovs="size"></label></div>
+    <div class="section-title">Abas do overlay</div><div class="ov-hide">${Object.entries(LABEL).filter(([k]) => !["last", "item", "prices", "map", "take"].includes(k)).map(([k, [t]]) => `<label class="check-line"><input type="checkbox" data-ovhide="${k}" ${s.hide.includes(k) ? "" : "checked"} ${s.on ? "" : "disabled"}> ${t}</label>`).join("")}</div><p class="muted small">Desmarque o que você não usa: some a aba e o atalho dela. Conferir item fica sempre, porque é onde o Ctrl+C abre.</p><div class="section-title">Preços na tela</div><div class="seg" role="group" aria-label="Moeda dos preços na tela">${[["exalted", "Exalted"], ["divine", "Divine"], ["chaos", "Chaos"]].map(([k, l]) => `<button type="button" class="${s.unit === k ? "on" : ""}" aria-pressed="${s.unit === k}" data-ovunit="${k}" ${s.on ? "" : "disabled"}>${l}</button>`).join("")}</div><p class="muted small">Cada aperto do atalho tira uma foto da tela, reconhece os itens pelo desenho e mostra o preço de uma unidade no poe.ninja. A foto não sai do seu PC. Equipamento raro não entra: pra ele, use Ctrl+C.${s.prices ? "" : " Na campanha, só depois do Ato 4."}</p><div class="section-title">Aparência</div><div class="ov-look"><label class="field">Opacidade<input type="range" min="40" max="100" step="5" value="${s.opacity}" data-ovs="opacity" title="A conferência com fundo escurecido é sempre sólida"></label><label class="field">Tamanho<input type="range" min="80" max="140" step="5" value="${s.size}" data-ovs="size"></label></div>
     <div class="row"><button class="btn small" data-ovb="try" ${s.on ? "" : "disabled"}>Ver o overlay</button><button class="btn small ghost" data-ovb="pos">Voltar pro lugar original</button><button class="btn small ghost" data-ovb="keys">Atalhos de fábrica</button></div>`;
   const redo = () => overlayPane(el);
   el.onchange = async (e) => { if (e.target.dataset.ovhide) { e.stopPropagation(); await c.desk.overlay.set({ hide: [...el.querySelectorAll("[data-ovhide]:not(:checked)")].map((x) => x.dataset.ovhide) }); return redo(); } const k = e.target.dataset.ovs; if (!k) return; e.stopPropagation(); await c.desk.overlay.set({ [k]: e.target.type === "checkbox" ? e.target.checked : Number(e.target.value) }); if (e.target.type === "checkbox") redo(); };

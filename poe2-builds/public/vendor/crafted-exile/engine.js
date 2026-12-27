@@ -1866,6 +1866,7 @@ var inRange = (v, c) => c === void 0 || (Array.isArray(c) ? v >= c[0] && v <= c[
 function modMatches(gd, it, idx, c) {
   const r = it.mods[idx];
   if (r.un || r.m < 0) return false;
+  if (c.any) return c.any.some((x) => modMatches(gd, it, idx, x)); // Codex: "um destes serve"
   const m = gd.mods[r.m];
   if (c.family && !m.f.includes(c.family)) return false;
   if (c.id && !m.id.startsWith(c.id)) return false;
@@ -2200,6 +2201,7 @@ function resolveText(gd, base, text, minTier) {
   return { family: best.f, norm: gd.norm(best.i), side: best.g === "prefix" ? "prefix" : "suffix", minTier };
 }
 function describeCond(gd, c) {
+  if (c.any) return c.any.map((x) => describeCond(gd, x)).join(" / ");
   const what = (c.text ?? c.norm ?? c.family ?? c.id ?? "modifier").replace(/\{\d+\}/g, "#").replace(/\n/g, " / ");
   return `${what}${c.minTier ? ` (tier ${c.minTier} or better)` : ""}`;
 }
@@ -2245,7 +2247,33 @@ function forgeMaterial(gd, base, kind) {
   if (b.cat === "armour" || b.c === "Belt") return ["scarlet_hide", "incurable_hide", "undying_hide"][kind - 1];
   return ["crimson_iron", "sanguine_iron", "sovereign_iron"][kind - 1];
 }
+// Codex: P.own = item que a pessoa só tem um. Descartar não é uma opção: o plano para ali.
+// P.safe = também para antes de qualquer moeda que possa tirar um mod do alvo que já está no item.
 function nextAction(eng, it, infos, P) {
+  if (P.own && P.frac && it.mods.some((r) => r.fr)) P = { ...P, frac: 0 }; // já travou um: segue sem tentar outro
+  // o mod do osso veio ruim: tira ele com Omen of Light antes de gastar outro espaço
+  if (P.own && P.lightFirst && P.light && P.bone && it.rarity === "rare" && it.mods.some((r) => r.ds && !r.un && !r.fr)) {
+    const { good, unmet } = assign(eng.gd, it, infos);
+    if (unmet.length && it.mods.some((r, i) => r.ds && !r.un && !good.has(i)) && !eng.check(it, "annul", ["light"])) return { c: "annul", o: ["light"] };
+  }
+  const a = pickAction(eng, it, infos, P);
+  if (P.own && a?.c === "rebase") return null;
+  return P.safe && a && riskOf(eng.gd, it, infos, a) > 0 ? null : a;
+}
+// Chance de a moeda tirar um mod do alvo que já está no item.
+function riskOf(gd, it, infos, a) {
+  const kind = a.c.replace(/^[gp](?=chaos$)/, "");
+  const rareEss = a.c.startsWith("ess:") && it.rarity === "rare";
+  if (kind !== "chaos" && kind !== "annul" && !rareEss) return 0;
+  const { good } = assign(gd, it, infos), o = a.o ?? [];
+  let c = it.mods.map((_, i) => i).filter((i) => !it.mods[i].fr);
+  if (o.includes("light")) return 0;
+  const side = o.some((x) => x.startsWith("sinistral")) ? 0 : o.some((x) => x.startsWith("dextral")) ? 1 : -1;
+  if (side >= 0) c = c.filter((i) => sideOf(gd, it.mods[i]) === side);
+  if (o.includes("whittling")) { const lv = (i) => it.mods[i].m >= 0 ? gd.mods[it.mods[i].m].l : 0, lo = Math.min(...c.map(lv)); c = c.filter((i) => lv(i) === lo); }
+  return c.length ? c.filter((i) => good.has(i)).length / c.length : 0;
+}
+function pickAction(eng, it, infos, P) {
   const gd = eng.gd;
   if (it.corrupted || it.sanctified || it.mirrored) return null;
   const { good, unmet } = assign(gd, it, infos);
@@ -2603,7 +2631,7 @@ function describePlan(gd, P, infos) {
   return steps;
 }
 export {
-  CATALYSTS,
+  riskOf, CATALYSTS,
   CDN,
   CraftEngine,
   CraftSession,

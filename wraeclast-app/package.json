@@ -1,7 +1,7 @@
 {
   "name": "wraeclast-codex",
   "productName": "Wraeclast Codex",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "codexRepo": "GitBerg/wraeclast-codex",
   "description": "Builds, craft e mapas de Path of Exile 2",
   "author": "begui",

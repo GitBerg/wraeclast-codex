@@ -3,12 +3,12 @@ import * as E from "./vendor/crafted-exile/engine.js";
 import { CLASS_GROUPS, RECIPES } from "./craft-text.js";
 
 // o que costuma decidir o preço de uma peça, do mais disputado pro menos
-const PRIZED = [/Movement Speed$/, /to Spirit$|increased Spirit$/, /to Level of all/, /^\+# to maximum Life$/, /(Attack|Cast) Speed$/, /increased Physical Damage$|increased Spell Damage$/, /as Extra .* Damage$/, /Critical (Hit Chance|Damage Bonus)/, /to (Fire|Cold|Lightning|Chaos) Resistance$|all Elemental Resistances/, /maximum Energy Shield$|increased (Armour|Evasion|Energy Shield)/, /Rarity of Items/];
-const CRAFTABLE = new Set(CLASS_GROUPS.flatMap(([, l]) => l));
-const plain = (t) => String(t).replace(/\d+(?:\.\d+)?/g, "#").replace(/#-#/g, "#").toLowerCase();
+export const PRIZED = [/Movement Speed$/, /to Spirit$|increased Spirit$/, /to Level of all/, /^\+# to maximum Life$/, /(Attack|Cast) Speed$/, /increased Physical Damage$|increased Spell Damage$/, /as Extra .* Damage$/, /Critical (Hit Chance|Damage Bonus)/, /to (Fire|Cold|Lightning|Chaos) Resistance$|all Elemental Resistances/, /maximum Energy Shield$|increased (Armour|Evasion|Energy Shield)/, /Rarity of Items/];
+export const CRAFTABLE = new Set(CLASS_GROUPS.flatMap(([, l]) => l));
+export const plain = (t) => String(t).replace(/\d+(?:\.\d+)?/g, "#").replace(/#-#/g, "#").toLowerCase();
 
 /** Famílias de mod da base, com os tiers que o nível do item libera (T1 = melhor). */
-function ladders(gd, base, ilvl) {
+export function ladders(gd, base, ilvl) {
   const key = gd.bases[base].p, map = new Map();
   for (const [i] of gd.page(base).pool) {
     const m = gd.mods[i];
@@ -23,7 +23,7 @@ function ladders(gd, base, ilvl) {
   }
   return map;
 }
-const third = (n) => Math.max(1, Math.ceil(n / 3));
+export const third = (n) => Math.max(1, Math.ceil(n / 3));
 
 export function potential(gd, text, { wants = [] } = {}) {
   let p;

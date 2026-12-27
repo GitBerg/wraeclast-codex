@@ -293,7 +293,7 @@ function openFromBrowser(hash) {
 }
 // ---------- overlay ----------
 let again = false, lastAt = 0; // copiou de novo o mesmo item: lê de novo
-const overlay = setupOverlay({ prefs, save: savePrefs, main: () => win, url: () => base && `${base}/overlay.html`, dir: HERE, icon: join(HERE, "assets", "icon.ico"), log, pictures: () => app.getPath("pictures"), onCopy: () => { if (Date.now() - lastAt > 900) again = true; }, luajit: () => { const d = join(process.env.CODEX_ENGINE || join(CODEX, "engine"), "luajit"); return process.platform === "win32" ? ownCopy(d, join(HOME, "janela-ativa")) : join(d, "luajit"); } });
+const overlay = setupOverlay({ prefs, save: savePrefs, main: () => win, url: () => base && `${base}/overlay.html`, dir: HERE, icon: join(HERE, "assets", "icon.ico"), log, pictures: () => app.getPath("pictures"), readItem: async () => { const t = await readClip(); if (/^Item Class: /.test(t) && t.length < 8000) { last = t; lastAt = Date.now(); again = false; return t; } return ""; }, onCopy: () => { if (Date.now() - lastAt > 900) again = true; }, luajit: () => { const d = join(process.env.CODEX_ENGINE || join(CODEX, "engine"), "luajit"); return process.platform === "win32" ? ownCopy(d, join(HOME, "janela-ativa")) : join(d, "luajit"); } });
 ipcMain.on("overlay", (e, name, v) => { if (fromUs(e)) overlay.from(e, name, v); });
 handle("overlay-state", () => overlay.state());
 handle("overlay-set", (patch) => { const r = overlay.set(patch ?? {}); trayMenu(); return r; });

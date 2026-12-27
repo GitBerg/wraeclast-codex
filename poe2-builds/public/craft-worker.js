@@ -1,4 +1,5 @@
 import { CraftEngine, GameData, analyseTarget, newItem } from "./vendor/crafted-exile/engine.js";
+import { ownSteps, tryPlan } from "./craft-own.js";
 import { searchSteps, outlook, confirm } from "./craft-search.js";
 
 let raw = null;
@@ -42,6 +43,18 @@ self.onmessage = async ({ data: m }) => {
           self.postMessage({ id: m.id, progress: { done: n.value.done, total: n.value.total, stage: n.value.stage } });
         }
       }
+    } else if (m.type === "own") {
+      const g = ownSteps(e, m.req);
+      let last = 0;
+      for (;;) {
+        const n = g.next();
+        if (n.done) { self.postMessage({ id: m.id, done: true, results: n.value }); break; }
+        if (Date.now() - last > 120) { last = Date.now(); self.postMessage({ id: m.id, progress: n.value }); }
+      }
+    } else if (m.type === "own-outlook") {
+      const infos = analyseTarget(e.gd, m.item.base, m.item.ilvl, { conds: m.conds }).infos;
+      const list = m.params.map((p, i) => ({ i, ...tryPlan(e, m.item, infos, p, { prices: m.prices, budget: m.budget, runs: 500, seed: 99, value: m.value, now: m.now, ms: 600 }) }));
+      self.postMessage({ id: m.id, done: true, list });
     } else if (m.type === "outlook") {
       const infos = analyseTarget(e.gd, m.item.base, m.item.ilvl, m.target).infos;
       const list = m.params.map((p, i) => ({ i, ...outlook(e, m.item, infos, p, m.prices, { budget: m.budget, runs: m.runs ?? 300 }) }));

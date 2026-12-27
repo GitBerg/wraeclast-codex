@@ -43,9 +43,9 @@ export function knobs(gd, base, ilvl, info, prices) {
   return { ban, n, starts, bones, fracs, forge, tiers, removals, scraps, rareEss: info.infos.some((c) => c.rareEss.some(priced)) };
 }
 
-const seedParams = (K, start, forge) => ({ start, tier: "", chaosTier: "", omens: !K.ban.includes("sinistral_exaltation"), omRem: false, ban: K.ban, remove: "annul", magicGood: 1, rareEss: K.rareEss, rebase: true, aug1: true, alchKeep: 1, scrap: K.n, forge: forge[0], forgeAt: forge[1], bone: "", boneAt: 0, boneOm: false, light: false, frac: 0 });
+export const seedParams = (K, start, forge) => ({ start, tier: "", chaosTier: "", omens: !K.ban.includes("sinistral_exaltation"), omRem: false, ban: K.ban, remove: "annul", magicGood: 1, rareEss: K.rareEss, rebase: true, aug1: true, alchKeep: 1, scrap: K.n, forge: forge[0], forgeAt: forge[1], bone: "", boneAt: 0, boneOm: false, light: false, frac: 0 });
 
-function neighbours(K, p) {
+export function neighbours(K, p) {
   const out = [];
   const add = (x) => out.push({ ...p, ...x });
   for (const s of K.starts) if (s !== p.start) add({ start: s });

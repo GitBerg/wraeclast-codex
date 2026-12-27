@@ -7,17 +7,19 @@ import { watchFront } from "./frente.mjs";
 import { setupPrices } from "./precos.mjs";
 
 export const KINDS = ["item", "craft", "temple", "genesis", "search", "build", "farm"];
-export const KEYS = { last: "Shift+F1", item: "Shift+F2", craft: "Shift+F3", temple: "Shift+F4", genesis: "Shift+F6", search: "Shift+F7", build: "Shift+F8", farm: "Shift+F9", prices: "Shift+F10", map: "Ctrl+F9" };
+export const KEYS = { last: "Shift+F1", item: "Shift+F2", craft: "Shift+F3", temple: "Shift+F4", genesis: "Shift+F6", search: "Shift+F7", build: "Shift+F8", farm: "Shift+F9", prices: "Shift+F10", take: "Ctrl+X", map: "Ctrl+F9" };
 const WIDTH = { item: 400, craft: 420, temple: 600, genesis: 560, search: 480, build: 420, farm: 400 };
 const ACCEL = /^(?:(?:Ctrl|Shift|Alt)\+){0,3}(?:F(?:[1-9]|1[0-9]|2[0-4])|[A-Z0-9]|num[0-9]|Insert|Delete|Home|End|PageUp|PageDown)$/;
 // letra ou número sozinho travaria o teclado do PC inteiro
 export const validKey = (k) => ACCEL.test(k) && (/F\d+$/.test(k) || /^(Ctrl|Alt)\+/.test(k));
 
-export function setupOverlay({ prefs, save, main, url, dir, icon, log, luajit, pictures, onCopy }) {
+export function setupOverlay({ prefs, save, main, url, dir, icon, log, luajit, pictures, onCopy, readItem }) {
   const P = (prefs.overlay = { on: true, auto: true, autoPrice: true, opacity: 100, size: 100, pos: null, bar: "game", shade: true, ...(prefs.overlay ?? {}) });
   // 95 era o padrão antigo e deixava o jogo vazar por trás do texto
   if (!P.solid) { if (P.opacity === 95) P.opacity = 100; P.solid = true; }
+  const had = P.keys;
   P.keys = { ...KEYS, ...(P.keys ?? {}) };
+  if (had && !("take" in had) && Object.entries(had).some(([, v]) => v === KEYS.take)) P.keys.take = "";
   // atalho novo não rouba a tecla que a pessoa já deu pra outra coisa
   if (!P.unit) { P.unit = "exalted"; if (Object.entries(P.keys).some(([k, v]) => k !== "prices" && v === P.keys.prices)) P.keys.prices = ""; }
   // quais abas fazem sentido na parte do jogo em que a pessoa está
@@ -28,7 +30,7 @@ export function setupOverlay({ prefs, save, main, url, dir, icon, log, luajit, p
   const shown = () => P.kinds.filter((k) => !P.hide.includes(k));
   let dark = null, darkReady = null;
   // game: o jogo está na frente. held: o overlay ficou aberto, guardado até o jogo voltar
-  let game = false, held = false, bar = false, pill = { w: 150, h: 34 }, set = null;
+  let game = false, fore = false, held = false, bar = false, pill = { w: 150, h: 34 }, set = null;
   let win = null, ready = null, kind = null, last = "item", height = 200, back = null, late = null, failed = [], frozen = false;
   const tell = (ch, v) => main()?.webContents.send(ch, v);
   // com o fundo escurecido, a conferência é sempre sólida: só o jogo fica apagado
@@ -148,8 +150,10 @@ export function setupOverlay({ prefs, save, main, url, dir, icon, log, luajit, p
     bar = want;
   }
   // saiu do jogo (Alt+Tab, área de trabalho): some tudo. Voltou: reaparece como estava.
-  function front(v) {
+  function front(v, sure) {
     game = v;
+    // sem certeza da janela (só sabemos que o jogo está aberto), não toma o Ctrl+X dos outros programas
+    if (fore !== (v && !!sure)) { fore = v && !!sure; takeKey(); }
     if (P.bar === "always") return;
     if (!v) tags.hide();
     if (kind && win && !v && win.isVisible()) { held = true; shade(); win.hide(); }
@@ -172,10 +176,20 @@ export function setupOverlay({ prefs, save, main, url, dir, icon, log, luajit, p
     if (!P.on || frozen) return;
     for (const [k, key] of Object.entries(P.keys)) {
       if (!key || P.hide.includes(k)) continue;
+      if (k === "take") { takeKey(); continue; }
       let ok = false;
       try { ok = globalShortcut.register(key.replace("Ctrl", "Control"), () => (k === "map" ? tell("overlay-do", { ov: "map" }) : toggle(k))); } catch (e) { log(e.message); }
       if (!ok) failed.push(k);
     }
+  }
+  // Ctrl+X é o recortar do PC inteiro: o atalho só existe enquanto o jogo está na frente
+  function takeKey() {
+    const key = P.keys.take?.replace("Ctrl", "Control");
+    if (!key) return;
+    try {
+      if (globalShortcut.isRegistered(key)) globalShortcut.unregister(key);
+      if (P.on && !frozen && fore && shown().includes("craft") && !globalShortcut.register(key, () => readItem().then((text) => tell("overlay-do", { ov: "take", text })))) log(`atalho de craft ocupado: ${P.keys.take}`);
+    } catch (e) { log(e.message); }
   }
   return {
     register, show, hide, toggle, rest,

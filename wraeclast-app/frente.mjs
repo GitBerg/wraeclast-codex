@@ -51,7 +51,7 @@ export function ownCopy(from, to) {
 }
 export function watchFront({ exe, onChange, onCopy = null, log, prelude = "", poll = gameOpen, every = 10000 }) {
   let p = null, bad = 0, on = false, now = null, timer = null, retry = null;
-  const say = (v) => { if (v !== now) { now = v; onChange(v); } };
+  const say = (v) => { if (v !== now) { now = v; onChange(v, !!p); } };
   const slow = () => { if (timer || !on) return; const look = async () => { const v = await poll(); if (on && !p) say(v); }; look(); timer = setInterval(look, every); };
   function run() {
     if (p || !on) return;

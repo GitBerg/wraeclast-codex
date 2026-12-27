@@ -42,3 +42,11 @@ test("copiar de novo avisa, sem mexer no aviso de jogo na frente", { skip: !exis
   assert.ok(copies >= 2);
   assert.equal(got[0], true);
 });
+test("sem a janela ativa, avisa que é só um palpite", async () => {
+  const got = [];
+  const w = watchFront({ exe: () => { throw new Error("sem motor"); }, log: () => {}, onChange: (v, sure) => got.push([v, sure]), poll: async () => true });
+  w.set(true);
+  await wait(60);
+  w.set(false);
+  assert.deepEqual(got, [[true, false]]);
+});
