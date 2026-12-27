@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { makePack } from "./pacote.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TOP = join(HERE, "..");
@@ -35,21 +36,27 @@ const [dir] = await packager({
   platform: "win32",
   arch: "x64",
   overwrite: true,
-  asar: true,
+  asar: false, // arquivos soltos: a atualização pequena troca só os que mudaram, e o .exe não carrega a impressão digital deles
   icon: join(HERE, "assets", "icon.ico"),
-  appVersion: version,
+  appVersion: "1.0.0", // fixa no .exe, senão ele muda (e pesa) em toda versão; a de verdade vem do package.json
   appCopyright: "Projeto de fã, sem vínculo com a Grinding Gear Games",
   win32metadata: { CompanyName: "Wraeclast Codex", FileDescription: "Wraeclast Codex", ProductName: "Wraeclast Codex", InternalName: "Wraeclast Codex", OriginalFilename: "Wraeclast Codex.exe" },
   extraResource: [join(STAGE, "poe2-builds"), join(STAGE, "poe2-forge")],
-  ignore: [/^\/saida/, /^\/tests/, /^\/build\.mjs/, /^\/instalador\.nsi/, /^\/node_modules/, /^\/package-lock/, /^\/LEIA-ME/],
+  ignore: [/^\/saida/, /^\/tests/, /^\/build\.mjs/, /^\/pacote\.mjs/, /^\/instalador\.nsi/, /^\/node_modules/, /^\/package-lock/, /^\/LEIA-ME/],
   prune: false,
 });
+// o empacotador grava a versão do .exe também no programa: sem isto ele acharia que é sempre a 1.0.0 e se atualizaria sem parar
+const own = join(dir, "resources", "app", "package.json"), meta = JSON.parse(readFileSync(own, "utf8"));
+writeFileSync(own, JSON.stringify({ ...meta, version }, null, 2));
 for (const f of readdirSync(join(dir, "locales"))) if (!/^(pt-BR|en-US)\.pak$/.test(f)) rmSync(join(dir, "locales", f));
 cpSync(join(HERE, "LEIA-ME.txt"), join(dir, "LEIA-ME.txt"));
 rmSync(STAGE, { recursive: true, force: true });
 console.log(`Programa em ${dir}`);
+const pack = makePack(dir, version, OUT);
+console.log(`Pacote da atualização pequena: ${pack.files} arquivos, ${(pack.bytes / 1048576).toFixed(1)} MB`);
 
 const nsis = process.env.MAKENSIS || "makensis";
-const r = spawnSync(nsis, ["-V2", "-INPUTCHARSET", "UTF8", `-DAPP=${dir}`, `-DVERSAO=${version}`, `-DSAIDA=${join(OUT, `Wraeclast-Codex-Setup-${version}.exe`)}`, join(HERE, "instalador.nsi")], { stdio: "inherit" });
+const make = (name, extra = []) => spawnSync(nsis, ["-V2", "-INPUTCHARSET", "UTF8", `-DAPP=${dir}`, `-DVERSAO=${version}`, `-DSAIDA=${join(OUT, `Wraeclast-Codex-${name}-${version}.exe`)}`, ...extra, join(HERE, "instalador.nsi")], { stdio: "inherit" });
+const small = make("Trocador", ["-DTROCADOR"]), r = small.status ? small : make("Setup");
 console.log(r.error ? "Instalador não gerado: makensis não encontrado." : r.status ? "makensis falhou." : "Instalador pronto.");
 process.exitCode = r.status ?? 0;

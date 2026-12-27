@@ -1,6 +1,6 @@
 // Ficha do item: o que ele tem, o que buscar, quanto gastar. Daqui sai o craft de um item que a pessoa só tem um.
 // O mesmo HTML serve no overlay (só clique, sem digitar) e na tela Craft.
-import { accepted, condsOf, decide, flipSide, gainOf, goals, mixValue, modKey, readSheet, spaces, verdict, worthwhile } from "./craft-own.js";
+import { accepted, condsOf, decide, flipSide, gainOf, goals, models, readSheet, spaces, verdict } from "./craft-own.js";
 import { CLASS_PT } from "./craft-text.js";
 
 let x = null; // { S, gd(), eng(), esc, money, pct, icon, prices, divine, ask, api, save, repaint, start, marketMod, stopWorker }
@@ -26,7 +26,7 @@ function setAim(v) {
   old.forEach((r, k) => { if (f.rows[k] && f.rows[k].side !== r.side && f.rows[k].twin) flipSide(x.gd(), f, r.i); });
   changed();
 }
-const changed = () => { const f = F(); f.res = null; f.price = null; f.err = null; x.save(); };
+const changed = () => { const f = F(); f.res = null; f.err = null; x.save(); };
 const rowHtml = (r) => r.hidden
   ? `<div class="sh-r"><span class="mr-s">${SIDE[r.side][2]}</span><span class="sh-t">${x.esc(r.text)}</span><small></small><em>revele antes</em></div>`
   : `<button type="button" class="sh-r ${r.keep ? "keep" : ""}" data-cf="shkeep" data-v="${r.i}" aria-pressed="${r.keep}" ${r.fr ? "disabled" : ""} title="Clique pra trocar entre guardar e pode sair"><span class="mr-s">${SIDE[r.side][2]}</span><span class="sh-t">${x.esc(r.text)}</span><small>${r.tier ? `T${r.tier}` : ""}</small><em>${r.fr ? "travado" : r.keep ? "guardar" : "pode sair"}</em></button>`;
@@ -53,34 +53,37 @@ const odds = (c) => (c >= 0.85 ? "quase certo" : c >= 0.6 ? "boa chance" : c >= 
 const pickRoute = (g) => { const f = F(); return g.routes.find((r) => !!r.params.safe === !f.bold) ?? g.routes[0]; };
 const cash = (v) => x.money(v, { small: true });
 // chance, gasto e lucro da rota escolhida em cada meta
-const view = (g) => { const r = pickRoute(g), value = g.want.prefix + g.want.suffix === 1 ? mixValue(r.got, F().price ?? {}) ?? g.value : g.value; return { g, r, chance: r.chance, avg: r.avg, value, gain: gainOf(r, value, F().now) }; };
+const view = (g) => { const r = pickRoute(g); return { g, r, chance: r.chance, avg: r.avg, value: g.value, gain: gainOf(r, g.value, F().now) }; };
 function goalHtml(g, i, v) {
   const f = F();
-  if (!g.routes.length) return `<div class="sh-g off"><div class="sh-gh"><div><b>${g.name}</b><small>Não achei caminho dentro do orçamento.</small></div></div></div>`;
+  if (!g.routes.length) return `<div class="sh-g off"><div class="sh-gh"><div><b>${g.name}${g.model ? ` ${cash(g.value)}` : ""}</b><small>${g.model ? `${g.note}. ` : ""}Não cabe no orçamento.</small></div></div></div>`;
   const q = view(g), { r, gain } = q, star = v.best?.g === g && ["yes", "bet"].includes(v.kind);
-  const only = g.only ? ` Só aceita ${g.only.map((e) => short(plainName(e.norm))).join(" ou ")}.` : "";
-  return `<div class="sh-g ${gain == null ? "" : gain <= 0 ? "low" : r.chance >= 0.12 ? "good" : ""}"><div class="sh-gh"><div><b>${g.name}</b><small>${g.note}.${only}${r.params.safe || !f.own ? "" : ` Risco de perder um mod bom: ${x.pct(r.lose)}.`}</small></div><div class="sh-n"><b>${big(r.chance)}</b><small>${odds(r.chance)}</small></div></div>
-    <dl><div><dt>Gasta em média</dt><dd>${cash(r.avg)}</dd></div><div><dt>Pronto, pedem</dt><dd>${q.value == null ? '<span class="muted">sem preço</span>' : cash(q.value)}</dd></div><div><dt>Na média, você</dt><dd class="${gain == null ? "" : gain > 0 ? "ok-txt" : "bad-txt"}">${gain == null ? "não dá pra saber" : `${gain > 0 ? "ganha" : "perde"} ${cash(Math.abs(gain))}`}</dd></div></dl>
+  return `<div class="sh-g ${gain == null ? "" : gain <= 0 ? "low" : r.chance >= 0.12 ? "good" : ""}"><div class="sh-gh"><div><b>${g.name}${g.model ? ` ${cash(g.value)}` : ""}</b><small>${g.note}.${r.params.safe || !f.own ? "" : ` Risco de perder um mod bom: ${x.pct(r.lose)}.`}</small></div><div class="sh-n"><b>${big(r.chance)}</b><small>${odds(r.chance)}</small></div></div>
+    <dl><div><dt>Gasta em média</dt><dd>${cash(r.avg)}</dd></div><div><dt>Pronto, pedem</dt><dd>${q.value == null ? `<span class="muted">${f.wait ? "sem resposta" : "ninguém vende"}</span>` : cash(q.value)}</dd></div><div><dt>Na média, você</dt><dd class="${gain == null ? "" : gain > 0 ? "ok-txt" : "bad-txt"}">${gain == null ? "não dá pra saber" : `${gain > 0 ? "ganha" : "perde"} ${cash(Math.abs(gain))}`}</dd></div></dl>
     <button type="button" class="btn small ${star ? "gold" : "ghost"} wide-btn" data-cf="shgo" data-v="${i}">${gain != null && gain <= 0 ? "Craftar mesmo assim" : "Começar"}</button></div>`;
 }
 const plainName = (n) => String(n).replace(/^[+#%\s]+(increased |to )?/, "");
 function verdictHtml(v) {
   const f = F(), use = f.aim === "use", b = v.best;
   if (v.kind === "none") return '<div class="sh-v mid"><b>Nenhuma meta cabe no seu orçamento.</b><p>Aumente o valor ou aceite tiers piores.</p></div>';
-  if (v.kind === "maybe") return '<div class="sh-v mid"><b>Não dá pra dizer se compensa.</b><p>O trade não tem um parecido à venda ou não respondeu. Confira o preço de um pronto antes de gastar.</p></div>';
+  if (f.wait) return `<div class="sh-v mid"><b>Faltou o preço: o trade não respondeu.</b><p>${x.esc(f.wait)}</p><button type="button" class="btn small gold wide-btn" data-cf="shcalc">Buscar os preços de novo</button></div>`;
+  if (v.kind === "maybe") return '<div class="sh-v mid"><b>Não dá pra dizer se compensa.</b><p>Ninguém está vendendo um parecido agora, então falta o preço de comparação.</p></div>';
   if (v.kind === "no") return `<div class="sh-v bad"><b>${use ? "Compre pronto: craftar sai mais caro." : "Não compensa craftar este item."}</b><p>Você gastaria ${cash(b.avg)} em média, com ${x.pct(b.chance)} de chance, num item que pronto pedem ${cash(b.value)}. Pra empatar, ele teria que vender por ${cash(v.need)}.</p>${use || f.now == null ? "" : `<p>Do jeito que está, pedem uns ${cash(f.now)}.</p>`}</div>`;
   return `<div class="sh-v ${v.kind === "bet" ? "mid" : "ok"}"><b>${v.kind === "bet" ? "É aposta: raramente dá certo, mas paga bem." : "Pode compensar."}</b><p>${b.g.name}: na média você ganha ${cash(b.gain)}. Os preços são de anúncio, e pedir não é vender.</p></div>`;
 }
-// o que cada mod acrescenta ao preço: é isto que diz se o item tem futuro
-function addsHtml() {
-  const f = F(), l = f.extra.filter((e) => f.price?.[modKey(e)] != null).sort((a, b) => f.price[modKey(b)] - f.price[modKey(a)]);
-  return l.length ? `<div class="sh-a"><h5>Quanto pedem por ele com mais um mod</h5>${l.map((e) => `<div><span>${short(plainName(e.norm))} <small>T${e.minTier}${e.minTier > e.best ? "+" : ""}</small></span><b>${cash(f.price[modKey(e)])}</b></div>`).join("")}</div>` : "";
+// de onde vieram os modelos: parecidos caros que estão à venda agora
+function scanHtml() {
+  const f = F(), s = f.scan;
+  if (!s) return "";
+  const n = f.res.filter((g) => g.model).length, open = s.url ? '<button type="button" class="linkish" data-cf="shopen">Ver no trade</button>' : "";
+  const text = !s.total ? `Nenhum parecido à venda por ${cash(s.min)} ou mais.` : n ? `${s.total === 1 ? "1 parecido" : `${s.total} parecidos`} à venda por ${cash(s.min)} ou mais. Os de baixo servem de modelo.` : `Há ${s.total} à venda por ${cash(s.min)} ou mais, mas nenhum dá pra copiar a partir deste item.`;
+  return `<div class="sh-m"><span>${text}</span>${open}</div>`;
 }
 function goalsHtml() {
   const f = F(), both = f.own && f.res.some((g) => g.routes.some((r) => r.params.safe) && g.routes.some((r) => !r.params.safe));
   const v = verdict(f.res.filter((g) => g.routes.length).map(view), f.now);
   return `<div class="sh-top"><span>Com <b>${x.S.ownBudget} div</b></span><button type="button" class="linkish" data-cf="shedit">Mudar</button></div>
-    ${verdictHtml(v)}${addsHtml()}
+    ${verdictHtml(v)}${scanHtml()}
     ${both ? `<div class="seg sh-s" role="group" aria-label="Postura"><button type="button" class="${f.bold ? "" : "on"}" aria-pressed="${!f.bold}" data-cf="shbold" data-v="0">Sem arriscar os mods bons</button><button type="button" class="${f.bold ? "on" : ""}" aria-pressed="${!!f.bold}" data-cf="shbold" data-v="1">Aceitar risco</button></div>` : ""}
     ${f.res.map((g, i) => goalHtml(g, i, v)).join("")}<p class="ov-tip">A porcentagem é a chance de terminar <b>antes</b> de o dinheiro acabar, em centenas de simulações.</p>`;
 }
@@ -96,47 +99,46 @@ export function sheetHtml() {
 async function calc() {
   const f = F();
   if (f.busy) return;
-  const list = goals(f), budget = budgetEx(), own = f.own || !f.redo;
+  const budget = budgetEx(), own = f.own || !f.redo, sell = f.aim !== "use";
   const step = (pct, stage) => { f.busy = { pct, stage }; x.repaint(); };
-  f.err = null;
-  f.price = {};
-  const out = [];
+  Object.assign(f, { err: null, wait: null, scan: null, res: null });
+  const keep = f.rows.filter((r) => r.keep).map((r) => x.keptMod(f.item, r)), out = [];
+  // o trade só aceita algumas buscas por minuto. Espera curta: conta na tela. Espera longa: avisa e segue sem preço.
+  const look = async (o, pct) => {
+    for (let i = 0; !f.wait; i++) {
+      try { return await x.api("/api/craft/market", { method: "POST", body: { league: x.S.league(), base: f.base, ...o } }); } catch (e) {
+        if (e.status !== 429 || i >= 2 || !(e.retryIn <= 90)) { f.wait = e.message; return null; }
+        for (let s = e.retryIn + 1; s > 0; s--) { if (F() !== f) return null; step(pct, `O trade pediu pra esperar ${s} s`); await new Promise((ok) => setTimeout(ok, 1000)); }
+      }
+    }
+    return null;
+  };
+  const price = (r) => r?.fair ?? r?.value ?? null;
+  const search = async (g, conds, from, to, maxMs) => (await x.ask({ type: "own", req: { item: f.item, conds, prices: x.prices(), budget, own, maxMs } }, (p) => { f.busy = { pct: Math.round(from + (p.done / p.total) * (to - from)), stage: `${g.name}: ${p.stage.toLowerCase()}` }; })).results;
+  const gone = () => F() !== f;
   try {
-    // 1. preços primeiro: eles dizem quais mods valem a moeda gasta
-    const keep = f.rows.filter((r) => r.keep).map((r) => x.keptMod(f.item, r));
-    const look = async (groups) => { const r = await x.api("/api/craft/market", { method: "POST", body: { league: x.S.league(), base: f.base, mods: keep, groups } }).catch(() => null); return r?.fair ?? r?.value ?? null; };
-    const wide = list.reduce((a, g) => ({ prefix: Math.max(a.prefix, g.want.prefix), suffix: Math.max(a.suffix, g.want.suffix) }), { prefix: 0, suffix: 0 });
-    const first = list[0], mods = ["prefix", "suffix"].filter((k) => wide[k]).flatMap((k) => accepted(f, k)).sort((a, b) => !!first.want[b.side] - !!first.want[a.side]).slice(0, 6);
-    step(3, "Vendo preços no trade");
-    f.now = keep.length ? await look([]) : null;
-    for (const [k, e] of mods.entries()) {
-      if (F() !== f) return;
-      step(5 + Math.round((k / mods.length) * 30), "Vendo preços no trade");
-      f.price[modKey(e)] = await look([{ min: 1, mods: [x.marketMod(e, f.item.base)] }]);
+    step(3, "Vendo quanto pedem por ele hoje");
+    f.now = keep.length ? price(await look({ mods: keep }, 3)) : null;
+    if (gone()) return;
+    // pra vender: parte de itens parecidos que já valem bem mais do que se pretende gastar
+    let found = [];
+    if (sell && keep.length) {
+      const min = Math.max(budget / 4, x.divine() ?? 1, (f.now ?? 0) * 2);
+      step(10, "Procurando parecidos que valem muito");
+      const r = await look({ mods: keep, loose: true, minEx: min, full: true }, 10);
+      if (gone()) return;
+      if (r) { f.scan = { min, total: r.total, url: r.url }; found = models(x.gd(), f, r.items).list.slice(0, 4).map((m, k) => ({ id: `m${k}`, model: true, name: "Copiar um de", value: m.ex, note: `Falta ${m.miss.map((c) => `${short(plainName(c.norm))} T${c.minTier}${c.minTier > 1 ? "+" : ""}`).join(", ")}`, conds: m.conds, want: { prefix: 0, suffix: 0 } })); }
     }
-    // 2. chance e gasto de cada meta
+    const list = sell && found.length ? [goals(f)[0], ...found] : goals(f);
     for (const [k, g] of list.entries()) {
-      const tries = [null], one = g.want.prefix + g.want.suffix === 1;
-      // se um mod vale bem mais que os outros, testa também buscar só ele
-      const all = ["prefix", "suffix"].filter((q) => g.want[q]).flatMap((q) => accepted(f, q)), rich = worthwhile(all, f.price);
-      if (one && rich.length < all.length) tries.push(rich);
-      let pick = null;
-      for (const only of tries) {
-        const sheet = only ? { ...f, extra: f.extra.filter((e) => only.includes(e)) } : f, conds = condsOf(sheet, g.want);
-        const { results } = await x.ask({ type: "own", req: { item: f.item, conds, prices: x.prices(), budget, own } }, (p) => { f.busy = { pct: 35 + Math.round(((k + p.done / p.total) / list.length) * 60), stage: `${g.name}: ${p.stage.toLowerCase()}` }; });
-        if (F() !== f) return;
-        const cand = { ...g, conds, only, routes: results, value: null };
-        cand.gain = results.length ? gainOf(results[0], mixValue(results[0].got, f.price), f.now) : null;
-        if (!pick || (results.length && (!pick.routes.length || (cand.gain ?? -Infinity) > (pick.gain ?? -Infinity)))) pick = cand;
-      }
-      if (!one && pick.routes.length) {
-        step(35 + Math.round(((k + 0.95) / list.length) * 60), "Vendo preços no trade");
-        pick.value = await look(["prefix", "suffix"].filter((q) => g.want[q]).map((q) => ({ min: g.want[q], mods: accepted(f, q).map((e) => x.marketMod(e, f.item.base)) })));
-        if (F() !== f) return;
-      }
-      out.push(pick);
+      const from = 20 + (k / list.length) * 78, to = 20 + ((k + 1) / list.length) * 78, conds = g.conds ?? condsOf(f, g.want);
+      if (!g.model) { step(from, "Vendo quanto pedem por um pronto"); g.value = price(await look({ mods: keep, groups: ["prefix", "suffix"].filter((q) => g.want[q]).map((q) => ({ min: g.want[q], mods: accepted(f, q).map((e) => x.marketMod(e, f.item.base)) })) }, from)); if (gone()) return; }
+      const routes = await search(g, conds, from, to, g.model ? 3000 : 4500).catch((e) => { if (e.cancelled) throw e; return []; });
+      if (gone()) return;
+      out.push({ ...g, conds, routes });
     }
-    f.res = out;
+    // o melhor negócio primeiro
+    f.res = out.map((g) => ({ g, k: g.routes.length ? gainOf(pickRoute(g), g.value, f.now) ?? -1e12 : -1e13 })).sort((a, b) => (sell ? b.k - a.k : 0)).map((o) => o.g);
   } catch (e) { if (!e.cancelled) f.err = e.message; }
   f.busy = null;
   x.save();
@@ -153,8 +155,9 @@ export const SHEET_ACT = {
   shbold: (v) => { F().bold = v === "1"; },
   shedit: () => { F().res = null; },
   shclose: () => { x.stopWorker(); x.S.sheet = null; x.save(); },
+  shopen: () => { const u = F().scan?.url; if (/^https:\/\//.test(u ?? "")) window.open(u, "_blank", "noopener"); return false; },
   shcalc: () => { calc(); return false; },
-  shgo: (v) => { const f = F(), q = view(f.res[Number(v)]), g = { ...q.g, value: q.value }, r = q.r; x.start({ f, g, routes: g.routes.filter((q) => !!q.params.safe === !!r.params.safe).map((q) => q.params), chance: r.chance }); },
+  shgo: (v) => { const f = F(), q = view(f.res[Number(v)]), g = q.g.model ? { ...q.g, name: q.g.note } : q.g, r = q.r; x.start({ f, g, routes: g.routes.filter((q) => !!q.params.safe === !!r.params.safe).map((q) => q.params), chance: r.chance }); },
 };
 
 // ---------- continuar ou parar ----------

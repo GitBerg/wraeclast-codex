@@ -39,7 +39,7 @@ let game = null;
 try {
   let r = spawnSync(setup, ["/S"], { timeout: 400000 });
   check("instalador termina bem", r.status === 0, r.status);
-  check("programa no lugar", existsSync(exe) && existsSync(join(dir, "resources", "app.asar")));
+  check("programa no lugar", existsSync(exe) && (existsSync(join(dir, "resources", "app", "main.mjs")) || existsSync(join(dir, "resources", "app.asar"))));
   check("desinstalador no lugar", existsSync(join(dir, "Desinstalar.exe")));
 
   spawn(exe, ["--remote-debugging-port=9333"], { detached: true, stdio: "ignore" }).unref();
@@ -99,9 +99,16 @@ try {
 
   // ---------- atualização sem instalador ----------
   const V = /([\d.]+)\.exe$/.exec(setup)[1], bytes = readFileSync(setup);
+  check("o programa sabe a própria versão", (await m("codexApp.info()")).version === V, V);
+  // peças da atualização pequena, quando esta versão já tem
+  const parts = [`Wraeclast-Codex-arquivos-${V}.json.gz`, `Wraeclast-Codex-arquivos-${V}.bin`, `Wraeclast-Codex-Trocador-${V}.exe`].filter((f) => existsSync(join(dirname(setup), f)));
+  const piece = new Map(parts.map((f) => [f, readFileSync(join(dirname(setup), f))]));
+  let lite = false, sent = 0;
   const api = createServer((q, a) => {
-    if (q.url.endsWith(".exe")) return a.end(bytes);
-    a.end(JSON.stringify({ tag_name: `v${V}`, body: "teste", assets: [{ name: `Wraeclast-Codex-Setup-${V}.exe`, size: bytes.length, digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`, browser_download_url: `http://127.0.0.1:9444/a.exe` }] }));
+    const p = piece.get(q.url.slice(1)), g = /bytes=(\d+)-(\d+)/.exec(q.headers.range ?? "");
+    if (p) { const b = g ? p.subarray(+g[1], +g[2] + 1) : p; if (g) a.statusCode = 206; sent += b.length; return a.end(b); }
+    if (q.url.endsWith(".exe")) { sent += bytes.length; return a.end(bytes); }
+    a.end(JSON.stringify({ tag_name: `v${V}`, body: "teste", assets: [{ name: `Wraeclast-Codex-Setup-${V}.exe`, size: bytes.length, digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`, browser_download_url: `http://127.0.0.1:9444/a.exe` }, ...(lite ? [...piece].map(([name, b]) => ({ name, size: b.length, digest: `sha256:${createHash("sha256").update(b).digest("hex")}`, browser_download_url: `http://127.0.0.1:9444/${name}` })) : [])] }));
   }).listen(9444, "127.0.0.1");
   const kill = async () => { spawnSync("taskkill", ["/IM", "Wraeclast Codex.exe", "/F"]); await wait(2500); };
   await kill();
@@ -144,6 +151,30 @@ try {
   let e = null;
   for (let i = 0; i < 120; i++) { await wait(1000); e = await w("fetch('/api/engine').then(r=>r.json())"); if (!e.installing) break; }
   check("procurar motor novo termina com resultado", !!e.last && (e.last.ok || /403|429/.test(e.last.error)), JSON.stringify(e.last));
+  // ---------- atualização pequena ----------
+  if (piece.size === 3) {
+    await kill();
+    const changed = join(dir, "resources", "poe2-builds", "public", "news-data.js"), gone = join(dir, "resources", "app", "lugar.mjs"), right = readFileSync(changed, "utf8"), before = readFileSync(gone, "utf8");
+    writeFileSync(changed, right.replace("export const NEWS", "// de antes\nexport const NEWS"));
+    writeFileSync(gone, `${before}\n// de antes`);
+    writeFileSync(join(dir, "resources", "velho.txt"), "velho");
+    lite = true; sent = 0;
+    spawn(exe, ["--remote-debugging-port=9333"], { detached: true, stdio: "ignore", env }).unref();
+    const z = await page(/^http:\/\/localhost:\d+\/$/);
+    let s3 = null, t3 = Date.now();
+    for (let i = 0; i < 240; i++) { s3 = await z("codexApp.update.state()"); if (s3.state === "ready" || s3.error) break; await wait(500); }
+    check("atualização pequena se prepara", s3.state === "ready" && sent < 3e6, `${Math.round(sent / 1024)} KB em ${((Date.now() - t3) / 1000).toFixed(1)} s, contra ${Math.round(bytes.length / 1048576)} MB da completa`);
+    const t4 = Date.now();
+    z("codexApp.update.run()").catch(() => {});
+    await wait(1200);
+    let up = 0;
+    for (let i = 0; i < 300 && !up; i++) { await wait(200); if (!(await targets()).length && await fetch("http://localhost:4980/api/engine").then((x) => x.ok).catch(() => false)) up = Date.now() - t4; }
+    check("pequena: fecha e volta sozinho", up > 0, `${(up / 1000).toFixed(1)} s`);
+    await wait(6000);
+    check("pequena: arquivos novos no lugar", readFileSync(changed, "utf8") === right && readFileSync(gone, "utf8") === before && !existsSync(join(dir, "resources", "velho.txt")) && existsSync(join(dir, "Desinstalar.exe")) && existsSync(join(dir, "meu-arquivo.txt")));
+    check("pequena: sem sobra da troca", !existsSync(`${dir}-novo`) && !existsSync(`${dir}-antigo`));
+    check("pequena: motor continua funcionando", await fetch("http://localhost:4980/api/engine/test", { method: "POST" }).then((r) => r.json()).then((x) => !!x.ok).catch((e) => String(e)));
+  } else note("atualização pequena", "esta versão não tem as peças");
   // com a versão pronta e o Codex fechado: a próxima abertura já troca
   await kill();
   spawn(exe, ["--remote-debugging-port=9333"], { detached: true, stdio: "ignore", env }).unref();

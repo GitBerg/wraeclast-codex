@@ -12,16 +12,21 @@ export function readRelease(r, have, repo) {
   const a = (r.assets ?? []).find((x) => /^Wraeclast-Codex-Setup-[\d.]+\.exe$/i.test(x.name));
   const sha = /^sha256:([0-9a-f]{64})$/i.exec(a?.digest ?? "")?.[1]?.toLowerCase();
   if (!a || !sha) return null;
-  return { version: String(r.tag_name).replace(/^v/i, ""), notes: String(r.body ?? "").slice(0, 1500), name: a.name, size: a.size, sha, url: a.browser_download_url, page: `https://github.com/${repo}/releases` };
+  // peças da atualização pequena; faltou uma, vai o instalador completo
+  const piece = (re) => { const x = (r.assets ?? []).find((y) => re.test(y.name)), d = /^sha256:([0-9a-f]{64})$/i.exec(x?.digest ?? "")?.[1]?.toLowerCase(); return x && d ? { name: x.name, size: x.size, sha: d, url: x.browser_download_url } : null; };
+  const small = { list: piece(/^Wraeclast-Codex-arquivos-[\d.]+\.json\.gz$/i), data: piece(/^Wraeclast-Codex-arquivos-[\d.]+\.bin$/i), swap: piece(/^Wraeclast-Codex-Trocador-[\d.]+\.exe$/i) };
+  return { small: small.list && small.data && small.swap ? small : null, version: String(r.tag_name).replace(/^v/i, ""), notes: String(r.body ?? "").slice(0, 1500), name: a.name, size: a.size, sha, url: a.browser_download_url, page: `https://github.com/${repo}/releases` };
 }
 const shaOf = (f) => new Promise((ok, no) => { const h = createHash("sha256"); createReadStream(f).on("data", (d) => h.update(d)).on("error", no).on("end", () => ok(h.digest("hex"))); });
-export function setupUpdate({ repo, have, api = "https://api.github.com", dir, fetcher, log, prepare = async () => {} }) {
+export function setupUpdate({ repo, have, api = "https://api.github.com", dir, fetcher, log, prepare = async () => {}, small = null, staged = () => true }) {
   let found = null, st = { state: "idle" }, file = null;
   const NOTE = join(dir, "pendente.json");
   const note = () => { try { return JSON.parse(readFileSync(NOTE, "utf8")); } catch { return null; } };
+  // o trocador sozinho não serve: a versão nova precisa estar montada ao lado
+  const usable = (n) => !!n?.file && existsSync(n.file) && (!n.small || staged(n.version));
   const on = /^[\w.-]+\/[\w.-]+$/.test(repo ?? "");
   return {
-    state: () => ({ on, have, new: found && { version: found.version, notes: found.notes, size: found.size }, ...st }),
+    state: () => ({ on, have, new: found && { version: found.version, notes: found.notes, size: st.size ?? found.size, small: !!(small && found.small) }, ...st }),
     async check() {
       if (!on || ["down", "prep", "ready"].includes(st.state)) return this.state();
       try {
@@ -30,12 +35,26 @@ export function setupUpdate({ repo, have, api = "https://api.github.com", dir, f
         st = { state: "idle", checked: Date.now(), error: r.ok || r.status === 404 ? null : `o GitHub respondeu ${r.status}` };
         // já baixada numa sessão passada: não baixa de novo
         const n = note();
-        if (found && n?.version === found.version && n.sha === found.sha && existsSync(n.file) && (await shaOf(n.file).catch(() => "")) === n.sha) { file = n.file; st = { state: "ready" }; }
+        if (found && n?.version === found.version && n.sha === (n.small ? found.small?.swap.sha : found.sha) && usable(n) && (await shaOf(n.file).catch(() => "")) === n.sha) { file = n.file; st = { state: "ready" }; }
       } catch (e) { log(`atualização: ${e.message}`); st = { state: "idle", error: "sem conexão com o GitHub" }; }
       return this.state();
     },
     async download(step) {
       if (!found || ["down", "prep", "ready"].includes(st.state)) return this.state();
+      if (small && found.small) {
+        st = { state: "down", got: 0, size: found.small.list.size };
+        step?.(this.state());
+        try {
+          mkdirSync(dir, { recursive: true });
+          const to = await small(found, (got, size) => { st = { state: "down", got, size }; step?.(this.state()); });
+          file = to;
+          writeFileSync(NOTE, JSON.stringify({ version: found.version, file: to, sha: found.small.swap.sha, small: true, tries: 0 }));
+          log(`atualização pequena: ${Math.round(st.size / 1024)} KB`);
+          st = { state: "ready", size: st.size };
+          step?.(this.state());
+          return this.state();
+        } catch (e) { log(`atualização pequena não deu, vai a completa: ${e.message}`); }
+      }
       st = { state: "down", got: 0 };
       try {
         mkdirSync(dir, { recursive: true });
@@ -68,7 +87,7 @@ export function setupUpdate({ repo, have, api = "https://api.github.com", dir, f
     async pending() {
       const n = note();
       if (!n?.file || !newer(n.version, have)) { if (n) this.clean(); return null; }
-      if (n.tries > 0 || !existsSync(n.file)) return null;
+      if (n.tries > 0 || !usable(n)) return null;
       if ((await shaOf(n.file).catch(() => "")) !== n.sha) { this.clean(); return null; }
       writeFileSync(NOTE, JSON.stringify({ ...n, tries: 1 }));
       return n.file;

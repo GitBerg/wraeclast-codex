@@ -65,4 +65,4 @@ jobs:
         run: |
           v=${{ needs.testes.outputs.versao }}
           awk '/^NOVO NA /{n++} n==1' wraeclast-app/LEIA-ME.txt | tail -n +2 > notas.txt
-          gh release create "v$v" "wraeclast-app/saida/Wraeclast-Codex-Setup-$v.exe" --title "Wraeclast Codex $v" --notes-file notas.txt
+          gh release create "v$v" "wraeclast-app/saida/Wraeclast-Codex-Setup-$v.exe" "wraeclast-app/saida/Wraeclast-Codex-Trocador-$v.exe" "wraeclast-app/saida/Wraeclast-Codex-arquivos-$v.json.gz" "wraeclast-app/saida/Wraeclast-Codex-arquivos-$v.bin" --title "Wraeclast Codex $v" --notes-file notas.txt

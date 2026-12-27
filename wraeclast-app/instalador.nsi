@@ -69,6 +69,13 @@ Function .onInit
     StrCpy $Reabrir "1"
   ${EndIf}
   ClearErrors
+!ifdef TROCADOR
+  ; sem os arquivos dentro, só serve pro próprio Codex
+  ${If} $Modo != "trocar"
+    MessageBox MB_OK|MB_ICONINFORMATION "Este arquivo é usado pelo próprio Codex ao se atualizar.$\r$\n$\r$\nPra instalar, baixe o Wraeclast-Codex-Setup." /SD IDOK
+    Abort
+  ${EndIf}
+!endif
 FunctionEnd
 
 ; Fecha só este programa, pelo nome dele
@@ -134,18 +141,30 @@ Function Trocar
 FunctionEnd
 
 Section "Programa"
+!ifndef TROCADOR
   ${If} $Modo == "preparar"
     RMDir /r "$INSTDIR-novo"
     StrCpy $R3 "$INSTDIR"
     StrCpy $INSTDIR "$INSTDIR-novo"
     Goto copiar
   ${EndIf}
+!endif
   ${If} $Modo == "trocar"
     Call Trocar
     ${If} $Trocou == "1"
       Goto registro
     ${EndIf}
   ${EndIf}
+!ifdef TROCADOR
+  ; não trocou: a versão de sempre continua inteira, só abre de novo
+  ${If} $Reabrir == "1"
+  ${AndIf} ${FileExists} "$INSTDIR\${EXE}"
+    SetOutPath "$INSTDIR"
+    Exec '"$INSTDIR\${EXE}"'
+    SetOutPath "$TEMP"
+  ${EndIf}
+  Goto fim
+!else
   !insertmacro Fechar
   ; versão anterior deste aplicativo sai inteira (seus dados ficam em outra pasta)
   ${If} ${FileExists} "$INSTDIR\${EXE}"
@@ -169,7 +188,11 @@ Section "Programa"
     StrCpy $INSTDIR "$R3"
     Goto fim
   ${EndIf}
+!endif
   registro:
+!ifdef TROCADOR
+  WriteUninstaller "$INSTDIR\Desinstalar.exe"
+!endif
   ; numa atualização, o atalho que a pessoa apagou da área de trabalho continua apagado
   ${If} $Modo == ""
   ${OrIf} ${FileExists} "$DESKTOP\${NOME}.lnk"

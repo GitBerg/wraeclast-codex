@@ -874,7 +874,7 @@ const server = createServer(async (req, res) => {
     serveStatic(res, PUBLIC, "/index.html") || send(res, 404, "não encontrado", "text/plain");
   } catch (e) {
     const status = e.status >= 400 && e.status < 600 ? e.status : e.status === 0 ? 502 : 500;
-    if (!res.headersSent) send(res, status, { error: e.message ?? String(e) });
+    if (!res.headersSent) send(res, status, { error: e.message ?? String(e), ...(e.retryIn ? { retryIn: e.retryIn } : {}) });
   }
 });
 

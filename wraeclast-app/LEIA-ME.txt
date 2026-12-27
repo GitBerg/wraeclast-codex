@@ -1,4 +1,4 @@
-WRAECLAST CODEX 1.6
+WRAECLAST CODEX 1.7
 
 Builds, craft e mapas de Path of Exile 2, num aplicativo de Windows.
 
@@ -13,6 +13,13 @@ SEUS DADOS
 Ficam em %APPDATA%\Wraeclast Codex. Instalar uma versão nova mantém tudo.
 A sessão do trade (POESESSID) é cifrada pelo Windows e só abre na sua conta deste PC.
 Ao desinstalar, ele pergunta se quer apagar os dados.
+
+NOVO NA 1.7
+Craft: procura parecidos caros à venda e mostra o que falta no seu item pra virar um deles, com chance, gasto e se compensa.
+Menos buscas no trade: acabou a maior parte dos "sem preço", e quando ele pede pra esperar o Codex mostra.
+A partir da próxima versão, a atualização baixa só o que mudou.
+
+Pra instalar, baixe o Wraeclast-Codex-Setup. Os outros arquivos são usados pelo próprio Codex.
 
 NOVO NA 1.6.2
 O craft mostra primeiro se compensa: quanto gastaria, por quanto sairia e quanto teria que valer pra empatar.

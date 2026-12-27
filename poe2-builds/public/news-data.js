@@ -2,6 +2,15 @@
 // go: pra onde o botão leva ({ view, tab, strat } ou { settings }).
 export const NEWS = [
   {
+    v: "1.7.0", date: "27 de dezembro de 2026", title: "Craft copiando item caro, e atualização leve",
+    lead: "A ficha de craft parte de parecidos que valem muito, e as próximas versões baixam só o que mudou.",
+    items: [
+      { big: true, tag: "novo", title: "Parecidos caros viram modelo", text: "O Codex procura itens à venda com quase os mesmos mods do seu e que valem bem mais. Cada um vira uma meta: o que falta no seu, a chance, o gasto e se compensa. Dá pra abrir a lista no trade.", go: { view: "craft", label: "Abrir o Craft" } },
+      { big: true, tag: "certo", title: "Menos “sem preço”", text: "Eram buscas demais seguidas, e o trade parava de responder. Agora são poucas, ficam guardadas por 10 minutos e, se o trade pedir pra esperar, você vê a contagem ou o motivo." },
+      { big: true, tag: "novo", title: "Atualização leve", text: "A partir da próxima versão, o Codex baixa só os arquivos que mudaram, em vez de uns 115 MB. Se algo não bater, ele usa o instalador completo." },
+    ],
+  },
+  {
     v: "1.6.2", date: "27 de dezembro de 2026", title: "O craft agora diz na cara se compensa",
     lead: "Gastar divine pra receber exalted não é mais oferecido como se fosse bom negócio.",
     items: [

@@ -108,7 +108,7 @@ export const engineNote = () => (V?.engine?.old && get("codexEngineSkip", "") !=
 // ---------- versão nova do aplicativo ----------
 // Baixa e se prepara por trás. A pessoa só vê o convite pra reiniciar, e o Codex volta sozinho já na versão nova.
 let U = null, upJob = null, asked = false;
-const mb = (n) => `${Math.round(n / 1048576)} MB`;
+const mb = (n) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${n < 10485760 ? (n / 1048576).toFixed(1).replace(".", ",") : Math.round(n / 1048576)} MB`);
 const pctOf = () => (U.new?.size ? Math.min(100, (U.got / U.new.size) * 100) : null);
 const UP_STEPS = ["Baixar", "Preparar", "Reiniciar"];
 export function appUpdateHtml() {
@@ -137,7 +137,7 @@ function paintUpdate(x) {
     upJob?.close();
     upJob = job("app", { title: "" });
     if (U.error) return asked ? upJob.fail("Não deu pra atualizar", esc(U.error), { actions: [{ label: "Tentar de novo", run: getUpdate }] }) : upJob.close();
-    return upJob.ask(`Saiu o Codex ${U.new.version}`, `Você está na ${esc(U.have)}. São ${mb(U.new.size)}.`, { actions: [{ label: "Atualizar", run: getUpdate }, { label: "Agora não", run: () => put("codexAppSkip", U.new.version) }] });
+    return upJob.ask(`Saiu o Codex ${U.new.version}`, `Você está na ${esc(U.have)}. ${U.new.small ? "Baixa só o que mudou" : `São ${mb(U.new.size)}`}.`, { actions: [{ label: "Atualizar", run: getUpdate }, { label: "Agora não", run: () => put("codexAppSkip", U.new.version) }] });
   }
   if (upJob?.state !== "run") { upJob?.close(); upJob = job("app", { title: `Atualizando pro Codex ${U.new.version}`, steps: UP_STEPS }); }
   if (U.state === "down") upJob.step(0, { pct: pctOf(), text: `${mb(U.got)} de ${mb(U.new.size)}` });

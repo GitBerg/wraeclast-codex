@@ -163,7 +163,7 @@ function dollHtml(gear, key, opts = {}) {
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { "content-type": "application/json", ...(opts.headers ?? {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(data?.error ?? `Erro ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(data?.error ?? `Erro ${r.status}`), { status: r.status, retryIn: data?.retryIn ?? null });
   return data;
 }
 

@@ -92,8 +92,7 @@ export function goals(s) {
 // roda o plano muitas vezes, parando quando o dinheiro acaba
 export function tryPlan(eng, item, infos, P, { prices, budget, runs = 60, seed = 5, value = null, now = null, ms = Infinity }) {
   const t0 = Date.now(), had = startMods(eng.gd, item, infos);
-  const rng = E.makeRng(seed, 0, 41), costs = [], missing = new Set(), use = {}, got = {};
-  const anyOf = infos.filter((i) => i.cond.any).flatMap((i) => i.cond.any);
+  const rng = E.makeRng(seed, 0, 41), costs = [], missing = new Set(), use = {};
   let spent = 0, ok = 0, n = 0, kept = 0;
   for (; n < runs && (n < 24 || Date.now() - t0 < ms); n++) {
     const { session, success } = E.runPlan(eng, item, infos, P, (rng.next() * 2 ** 32) >>> 0, 400, prices, budget);
@@ -103,18 +102,7 @@ export function tryPlan(eng, item, infos, P, { prices, budget, runs = 60, seed =
     const win = success && c <= budget;
     c = Math.min(c, budget);
     spent += c;
-    if (win) {
-      ok++; costs.push(c);
-      // qual dos mods aceitos veio: cada um vale um preço diferente
-      const old = [...had];
-      for (const m of session.item.mods) {
-        if (m.un || m.m < 0) continue;
-        const k = old.indexOf(m.m);
-        if (k >= 0) { old.splice(k, 1); continue; }
-        const o = anyOf.find((q) => q.side === sideName(eng.gd, m) && q.norm === eng.gd.norm(m.m) && (eng.gd.tier(eng.gd.bases[item.base].p, m.m)?.tier ?? 99) <= q.minTier);
-        if (o) got[modKey(o)] = (got[modKey(o)] ?? 0) + 1;
-      }
-    }
+    if (win) { ok++; costs.push(c); }
     if (win || had.every((m) => session.item.mods.some((x) => x.m === m))) kept++;
   }
   costs.sort((a, b) => a - b);
@@ -122,7 +110,7 @@ export function tryPlan(eng, item, infos, P, { prices, budget, runs = 60, seed =
   // sem saber quanto o item vale pronto, a melhor rota é a que mais chega lá; o custo só desempata
   const worth = value ?? budget * 5, floor = now ?? budget * 0.4;
   for (const k in use) use[k] /= n;
-  return { params: P, runs: n, chance, avg, lose, median: costs[costs.length >> 1] ?? null, got, p90: costs[Math.floor(costs.length * 0.9)] ?? null, use, missing: [...missing], score: missing.size ? -Infinity : chance * worth - avg - lose * floor };
+  return { params: P, runs: n, chance, avg, lose, median: costs[costs.length >> 1] ?? null, p90: costs[Math.floor(costs.length * 0.9)] ?? null, use, missing: [...missing], score: missing.size ? -Infinity : chance * worth - avg - lose * floor };
 }
 export const modKey = (e) => `${e.side}|${e.norm}`;
 const startMods = (gd, item, infos) => [...E.assign(gd, item, infos).good].map((i) => item.mods[i].m);
@@ -160,14 +148,39 @@ export function* ownSteps(eng, { item, conds, prices, budget, own = true, value 
 }
 export function ownSearch(eng, req) { const g = ownSteps(eng, req); for (;;) { const n = g.next(); if (n.done) return n.value; } }
 
-/** Preço médio do item pronto, pesando cada mod pela frequência com que ele vem. null quando nenhum deles tem preço. */
-export function mixValue(got, price) {
-  let sum = 0, n = 0;
-  for (const [k, q] of Object.entries(got ?? {})) if (price[k] != null) { sum += price[k] * q; n += q; }
-  return n ? sum / n : null;
+/**
+ * Itens caros à venda que têm quase os mesmos mods viram modelos: o que eles têm e falta no seu é a meta.
+ * items: [{ ex, ilvl, mods: [texto] }]. Devolve os que cabem no item, do que pede menos mudanças pro que pede mais.
+ */
+export function models(gd, s, items) {
+  const all = [...ladders(gd, s.item.base, s.item.ilvl).values()], sp = spaces(s), keep = s.rows.filter((r) => r.keep), map = new Map();
+  let same = 0, far = 0;
+  for (const x of items) {
+    let it;
+    try { it = E.parseItemText(gd, `Item Class: ${s.cls}\nRarity: Rare\nModelo\n${s.base}\n--------\nItem Level: ${Math.max(82, x.ilvl || 0)}\n--------\n${x.mods.join("\n")}`).item; } catch { continue; }
+    const miss = [];
+    let ok = true;
+    for (const r of it.mods) {
+      if (r.un || r.m < 0) continue;
+      const norm = gd.norm(r.m), tier = gd.tier(gd.bases[s.item.base].p, r.m)?.tier ?? null, fams = all.filter((f) => f.norm === norm);
+      if (!tier || !fams.length) { ok = ok && !PRIZED.some((q) => q.test(norm)); continue; }
+      const mine = keep.find((k) => k.norm === norm);
+      if (mine) continue;
+      // mod fraco no item dos outros não é o que faz ele valer
+      if (tier > Math.max(2, third(fams[0].n))) continue;
+      const f = fams.filter((q) => q.best <= tier && !keep.some((k) => k.family === q.family && k.side === q.side)).sort((a, b) => sp[b.side].free - sp[a.side].free)[0];
+      if (!f) { ok = false; break; }
+      if (!miss.some((m) => m.family === f.family)) miss.push({ family: f.family, norm: f.norm, side: f.side, minTier: tier, n: f.n });
+    }
+    if (!ok || SIDES.some((k) => miss.filter((m) => m.side === k).length > sp[k].free + sp[k].swap)) { far++; continue; }
+    if (!miss.length) { same++; continue; }
+    const key = miss.map(modKey).sort().join("+"), old = map.get(key);
+    if (!old) map.set(key, { key, miss, ex: x.ex, n: 1 });
+    else { old.n++; if (x.ex < old.ex) Object.assign(old, { ex: x.ex, miss }); }
+  }
+  const conds = (m) => [...condsOf(s, {}), ...m.miss.map(condOf)];
+  return { list: [...map.values()].map((m) => ({ ...m, conds: conds(m) })).sort((a, b) => a.miss.length - b.miss.length || b.n - a.n || b.ex - a.ex), same, far };
 }
-/** Só os mods que valem perto do melhor: aceitar os baratos sobe a chance e derruba o preço. */
-export const worthwhile = (list, price) => { const top = Math.max(...list.map((e) => price[modKey(e)] ?? 0)); return top > 0 ? list.filter((e) => (price[modKey(e)] ?? 0) >= top * 0.5) : list; };
 export const gainOf = (r, value, now) => (value == null ? null : r.chance * (value - (now ?? 0)) - r.avg);
 /**
  * Vale a pena? goals: [{ chance, avg, value, gain }]. "no": toda meta com preço perde dinheiro. "maybe": falta preço pra dizer.

@@ -88,14 +88,18 @@ test("gastar divine pra receber exalted não é recomendado", () => {
   assert.equal(O.verdict([g(0.57, d, null)], ex).kind, "maybe");
   assert.equal(O.verdict([g(0, d, null)], ex).kind, "none");
 });
-test("o valor pronto pesa cada mod pela frequência, e o alvo fica só com o que vale", () => {
-  assert.equal(O.mixValue({ a: 3, b: 1, c: 9 }, { a: 10, b: 50, c: null }), 20);
-  assert.equal(O.mixValue({ c: 1 }, {}), null);
-  const l = [{ side: "prefix", norm: "x" }, { side: "prefix", norm: "y" }];
-  assert.deepEqual(O.worthwhile(l, { "prefix|x": 100, "prefix|y": 5 }).map((e) => e.norm), ["x"]);
-  const s = O.readSheet(gd, RING), conds = O.condsOf(s, O.goals(s)[0].want);
-  const [r] = O.ownSearch(eng, { item: s.item, conds, prices, budget: 80 * div, maxMs: 1500, finalRuns: 100 });
-  const names = O.accepted(s, "prefix").map(O.modKey);
-  assert.ok(Object.values(r.got).reduce((a, b) => a + b, 0) >= r.chance * r.runs * 0.99);
-  assert.ok(Object.keys(r.got).every((k) => names.includes(k)));
+test("parecido caro vira modelo: só o que falta, só o que cabe", () => {
+  const s = O.readSheet(gd, RING), mine = ["39% increased Chaos Damage", "18% increased Rarity of Items found", "+28 to Dexterity"];
+  const { list, same } = O.models(gd, s, [
+    { ex: 9000, ilvl: 82, mods: [...mine, "+110 to maximum Life"] },
+    { ex: 7000, ilvl: 82, mods: [...mine, "+112 to maximum Life", "+7% to Fire Resistance"] }, // resistência fraca não conta
+    { ex: 5000, ilvl: 82, mods: mine },
+    { ex: 1e6, ilvl: 82, mods: ["Texto que não existe"] },
+  ]);
+  assert.equal(same, 2);
+  assert.equal(list.length, 1);
+  assert.deepEqual([list[0].ex, list[0].n, list[0].miss.map((m) => m.side)], [7000, 2, ["prefix"]]);
+  assert.match(list[0].miss[0].norm, /maximum Life/);
+  const [r] = O.ownSearch(eng, { item: s.item, conds: list[0].conds, prices, budget: 80 * div, maxMs: 1500, finalRuns: 100 });
+  assert.ok(r.chance > 0.2, String(r.chance));
 });

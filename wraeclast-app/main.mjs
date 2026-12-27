@@ -11,6 +11,7 @@ import { actNinja, closeNinja, openNinja, placeNinja } from "./poeninja.mjs";
 import { setupOverlay } from "./overlay.mjs";
 import { ownCopy } from "./frente.mjs";
 import { setupUpdate } from "./update.mjs";
+import { readyFile, smallUpdate } from "./pequena.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKED = app.isPackaged;
@@ -255,7 +256,10 @@ const prepare = (f) => !WIN || !PACKED ? Promise.resolve() : new Promise((ok, no
   p.once("error", (e) => { clearTimeout(late); no(e); });
   p.once("exit", (code) => { clearTimeout(late); code ? no(new Error(`código ${code}`)) : ok(); });
 });
-const update = setupUpdate({ repo: process.env.CODEX_REPO || readJson(join(HERE, "package.json"), {}).codexRepo, api: process.env.CODEX_REPO_API || undefined, have: process.env.CODEX_HAVE || app.getVersion(), dir: join(HOME, "atualizacao"), fetcher: (u, o) => net.fetch(u, o), log, prepare });
+const ROOT = dirname(process.execPath);
+const update = setupUpdate({ repo: process.env.CODEX_REPO || readJson(join(HERE, "package.json"), {}).codexRepo, api: process.env.CODEX_REPO_API || undefined, have: process.env.CODEX_HAVE || app.getVersion(), dir: join(HOME, "atualizacao"), fetcher: (u, o) => net.fetch(u, o), log, prepare,
+  small: WIN && PACKED ? (found, step) => smallUpdate({ root: ROOT, dir: join(HOME, "atualizacao"), small: found.small, version: found.version, full: found.size, fetcher: (u, o) => net.fetch(u, o), step }) : null,
+  staged: (v) => existsSync(readyFile(ROOT, v)) });
 const tell = (x) => win?.webContents.send("update", x);
 const getUpdate = () => update.download(tell);
 const swap = (f) => { setup(f, ["/TROCAR", "/REABRIR"]); quitting = true; setTimeout(() => app.quit(), 300); return true; };
