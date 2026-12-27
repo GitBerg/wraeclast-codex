@@ -7,7 +7,7 @@ import { watchFront } from "./frente.mjs";
 import { setupPrices } from "./precos.mjs";
 
 export const KINDS = ["item", "craft", "temple", "genesis", "search", "build", "farm"];
-export const KEYS = { last: "Shift+F1", item: "Shift+F2", craft: "Shift+F3", temple: "Shift+F4", genesis: "Shift+F6", search: "Shift+F7", build: "Shift+F8", farm: "Shift+F9", prices: "Shift+F10", take: "Ctrl+X", map: "Ctrl+F9" };
+export const KEYS = { last: "Shift+F1", item: "Shift+F2", craft: "Shift+F3", temple: "Shift+F4", genesis: "Shift+F6", search: "Shift+F7", build: "Shift+F8", farm: "Shift+F9", prices: "Shift+F10", take: "Ctrl+F3", map: "Ctrl+F9" };
 const WIDTH = { item: 400, craft: 420, temple: 600, genesis: 560, search: 480, build: 420, farm: 400 };
 const ACCEL = /^(?:(?:Ctrl|Shift|Alt)\+){0,3}(?:F(?:[1-9]|1[0-9]|2[0-4])|[A-Z0-9]|num[0-9]|Insert|Delete|Home|End|PageUp|PageDown)$/;
 // letra ou número sozinho travaria o teclado do PC inteiro
@@ -19,6 +19,8 @@ export function setupOverlay({ prefs, save, main, url, dir, icon, log, luajit, p
   if (!P.solid) { if (P.opacity === 95) P.opacity = 100; P.solid = true; }
   const had = P.keys;
   P.keys = { ...KEYS, ...(P.keys ?? {}) };
+  // na 1.6.0 era Ctrl+X, mas o jogo lê o X mesmo assim e troca de arma: quem ficou com ele passa pro novo, uma vez só
+  if (!P.takeMoved) { P.takeMoved = true; if (P.keys.take === "Ctrl+X") { P.keys.take = KEYS.take; delete had?.take; } }
   if (had && !("take" in had) && Object.entries(had).some(([, v]) => v === KEYS.take)) P.keys.take = "";
   // atalho novo não rouba a tecla que a pessoa já deu pra outra coisa
   if (!P.unit) { P.unit = "exalted"; if (Object.entries(P.keys).some(([k, v]) => k !== "prices" && v === P.keys.prices)) P.keys.prices = ""; }
@@ -176,20 +178,24 @@ export function setupOverlay({ prefs, save, main, url, dir, icon, log, luajit, p
     if (!P.on || frozen) return;
     for (const [k, key] of Object.entries(P.keys)) {
       if (!key || P.hide.includes(k)) continue;
-      if (k === "take") { takeKey(); continue; }
+      if (k === "take") { if (!takeKey()) failed.push(k); continue; }
       let ok = false;
       try { ok = globalShortcut.register(key.replace("Ctrl", "Control"), () => (k === "map" ? tell("overlay-do", { ov: "map" }) : toggle(k))); } catch (e) { log(e.message); }
       if (!ok) failed.push(k);
     }
   }
-  // Ctrl+X é o recortar do PC inteiro: o atalho só existe enquanto o jogo está na frente
+  // Ctrl com letra é atalho do Windows inteiro (recortar, colar): só existe enquanto o jogo está na frente. Tecla F vale sempre.
   function takeKey() {
     const key = P.keys.take?.replace("Ctrl", "Control");
-    if (!key) return;
+    if (!key) return true;
+    const own = !/^Ctrl\+[A-Z\d]$/.test(P.keys.take);
     try {
       if (globalShortcut.isRegistered(key)) globalShortcut.unregister(key);
-      if (P.on && !frozen && fore && shown().includes("craft") && !globalShortcut.register(key, () => readItem().then((text) => tell("overlay-do", { ov: "take", text })))) log(`atalho de craft ocupado: ${P.keys.take}`);
+      if (!P.on || frozen || !(own || fore) || !shown().includes("craft")) return true;
+      if (globalShortcut.register(key, () => readItem().then((text) => tell("overlay-do", { ov: "take", text })))) return true;
+      log(`atalho de craft ocupado: ${P.keys.take}`);
     } catch (e) { log(e.message); }
+    return false;
   }
   return {
     register, show, hide, toggle, rest,

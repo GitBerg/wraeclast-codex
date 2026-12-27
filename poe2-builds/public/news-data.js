@@ -2,10 +2,18 @@
 // go: pra onde o botão leva ({ view, tab, strat } ou { settings }).
 export const NEWS = [
   {
+    v: "1.6.1", date: "27 de dezembro de 2026", title: "O atalho de craft não troca mais a sua arma",
+    lead: "O jogo lê o X mesmo com o Ctrl apertado. O atalho agora é Ctrl+F3.",
+    items: [
+      { big: true, tag: "certo", title: "Ctrl+C e depois Ctrl+F3", text: "Com o mouse no item, copie e aperte Ctrl+F3: ele abre no craft. Quem estava com Ctrl+X passa pro novo sozinho.", go: { settings: "overlay", label: "Trocar o atalho" } },
+      { tag: "melhor", title: "Aviso ao escolher uma letra", text: "Nos Ajustes, o Codex avisa quando o atalho usa uma letra que o jogo também lê." },
+    ],
+  },
+  {
     v: "1.6.0", date: "27 de dezembro de 2026", title: "Craft do item que você achou",
     lead: "Achou um raro com potencial? Leve pro craft com um atalho e saiba o que buscar, o que usar e a hora de parar.",
     items: [
-      { big: true, tag: "novo", title: "Ctrl+C, Ctrl+X, e o item está no craft", text: "Com o mouse no item, segure Ctrl e aperte C e depois X. O Codex mostra o tier de cada mod, o que vale guardar, o espaço que sobra e o que serve nele. O atalho só existe com o jogo na frente, então o recortar do Windows continua igual.", go: { view: "craft", label: "Abrir o Craft" } },
+      { big: true, tag: "novo", title: "Um atalho, e o item está no craft", text: "Com o mouse no item, aperte Ctrl+C e depois Ctrl+F3. O Codex mostra o tier de cada mod, o que vale guardar, o espaço que sobra e o que serve nele.", go: { view: "craft", label: "Abrir o Craft" } },
       { big: true, tag: "novo", title: "Parar ou continuar", text: "Você diz quanto quer gastar. A cada moeda o Codex refaz a conta e pergunta se vale seguir quando o dinheiro aperta, a chance cai, um mod bom sai ou o gasto passa do que o item deve valer." },
       { big: true, tag: "novo", title: "Metas com chance e preço", text: "Mais um mod bom, encher os espaços ou o item inteiro: cada meta mostra a chance de terminar com o seu dinheiro, o gasto médio e quanto pedem por um parecido no trade." },
       { tag: "novo", title: "Sem arriscar os mods bons", text: "A rota segura para antes de qualquer moeda que possa tirar o que você quer guardar. Aceitar risco é um clique, com a chance de perder à vista." },

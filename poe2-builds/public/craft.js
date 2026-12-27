@@ -667,7 +667,7 @@ export function pasteItem(text, quiet = false, anywhere = false) {
   }
   if (l.stopped) return false;
   if (l.own && r.item.base === l.item.base && l.name && r.item.name && r.item.name !== l.name) {
-    ctx.alertBox(`Este é outro item (${r.item.name}). O craft aberto é do ${l.name}. Pra trocar, aperte Ctrl+X nele.`, "info", 6000);
+    ctx.alertBox(`Este é outro item (${r.item.name}). O craft aberto é do ${l.name}. Pra trocar, ${craftKey ? `aperte ${craftKey} nele` : "use Craftar este item"}.`, "info", 6000);
     return quiet; // no overlay, não abre a conferência por cima do craft
   }
   if (r.item.base !== l.item.base) {
@@ -1064,7 +1064,9 @@ export const craftBusy = () => !!(L() && !L().done && !L().stopped && L().hist.l
 export { sheetWants as craftWants };
 let taking = false;
 export const craftOpening = () => { taking = true; };
-/** Ctrl+X ou botão: abre a ficha deste item. */
+let craftKey = "Ctrl+F3";
+export const setCraftKey = (k) => { craftKey = k ?? ""; };
+/** Atalho ou botão: abre a ficha deste item. */
 export async function craftTake(text, wants) { try { await ensure(); openSheet(text, wants); } finally { taking = false; } S.tab = "live"; save(); if (ctx.state.view === "craft") paint(); return S.sheet; }
 // Continua o item que a pessoa já tem: acha a rota a partir dele e abre o passo a passo.
 export async function craftFromItem(pot, onProgress) {
@@ -1114,7 +1116,7 @@ export function craftOverlay() {
   if (taking) return '<p class="ov-empty"><span class="spinner"></span> lendo o item…</p>';
   if (S.sheet) return sheetHtml();
   if (l?.own) return ownHtml();
-  if (!l) return '<p class="ov-empty">Nenhum craft em andamento. Achou um item bom? Passe o mouse nele, aperte <kbd>Ctrl</kbd>+<kbd>C</kbd> e depois <kbd>Ctrl</kbd>+<kbd>X</kbd>. Pra fazer do zero, use Craft → Planejar no Codex.</p>';
+  if (!l) return '<p class="ov-empty">Nenhum craft em andamento. Achou um item bom? Passe o mouse nele, aperte <kbd>Ctrl</kbd>+<kbd>C</kbd> e depois ' + (craftKey ? craftKey.split("+").map((k) => `<kbd>${esc(k)}</kbd>`).join("+") : "<b>Craftar este item</b>") + '. Pra fazer do zero, use Craft → Planejar no Codex.</p>';
   const next = l.done ? null : nextOf();
   const good = goodSet();
   const goals = goalsHtml(l);

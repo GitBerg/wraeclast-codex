@@ -16,8 +16,10 @@ test("letra sozinha é recusada; com Ctrl ou Alt passa", () => {
   for (const k of ["A", "Shift+A", "5", "", "Ctrl+", "Enter", "Ctrl+C+D"]) assert.ok(!validKey(k), k);
   for (const k of ["Ctrl+D", "Alt+1", "F9", "Ctrl+Shift+F2", "Ctrl+num1"]) assert.ok(validKey(k), k);
 });
-test("Ctrl+X só é tomado com certeza de que o jogo está na frente", () => {
-  assert.match(src, /if \(k === "take"\) \{ takeKey\(\); continue; \}/);
-  assert.match(/function takeKey\(\) \{[\s\S]*?\n  \}/.exec(src)[0], /&& fore &&/);
+test("nenhum atalho de fábrica usa letra: o jogo lê a letra mesmo com Ctrl", () => {
+  for (const k of Object.values(KEYS)) assert.match(k, /F\d+$/);
+});
+test("Ctrl com letra só é tomado com certeza de que o jogo está na frente", () => {
+  assert.match(/function takeKey\(\) \{[\s\S]*?\n  \}/.exec(src)[0], /!\(own \|\| fore\)/);
   assert.match(src, /fore = v && !!sure/);
 });
