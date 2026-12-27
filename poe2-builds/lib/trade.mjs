@@ -157,14 +157,18 @@ export async function stats() {
   return idx;
 }
 
+// Rarity, Spirit e Runic Ward: número que aparece em tradeHashes dos mods de item no PoB
+const GEAR = new Set(["3917489142", "3981240776", "3336230913"]);
 export const findStat = (idx, text, kind, item) => {
   const list = idx.get(template(text)) ?? idx.loose?.get(loose(text));
   if (!list) return null;
   const tests = itemTests(item);
   const wantLocal = tests.has("WEAPON") || tests.has("ARMOUR");
   const score = (e) => (e.test ? (tests.has(e.test) ? 3 : -10) : 0) + (e.local === wantLocal ? 1 : 0);
-  const best = list.filter((e) => e.ids[kind]?.length && score(e) > -5).sort((a, b) => score(b) - score(a))[0];
-  return best?.ids[kind][0] ?? null;
+  const ok = list.filter((e) => e.ids[kind]?.length && score(e) > -5).sort((a, b) => score(b) - score(a));
+  // vários filtros com o mesmo texto: fica com o que os mods de equipamento usam, não com o primeiro da lista
+  for (const e of ok) if (score(e) === score(ok[0])) { const id = e.ids[kind].find((x) => GEAR.has(x.split("_").pop())); if (id) return id; }
+  return ok[0]?.ids[kind][0] ?? null;
 };
 
 export async function modFilters(item, { pct = 0.8, useImplicits = false, foldResists = true } = {}) {

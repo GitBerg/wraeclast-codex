@@ -2,6 +2,15 @@
 // go: pra onde o botão leva ({ view, tab, strat } ou { settings }).
 export const NEWS = [
   {
+    v: "1.6.2", date: "27 de dezembro de 2026", title: "O craft agora diz na cara se compensa",
+    lead: "Gastar divine pra receber exalted não é mais oferecido como se fosse bom negócio.",
+    items: [
+      { big: true, tag: "certo", title: "Primeiro o veredito, depois as metas", text: "A ficha começa dizendo se craftar compensa, quanto você gastaria, por quanto o item sairia e quanto ele teria que valer pra empatar. Se dá prejuízo, o botão vira “Craftar mesmo assim”.", go: { view: "craft", label: "Abrir o Craft" } },
+      { big: true, tag: "novo", title: "Quanto cada mod acrescenta", text: "O Codex olha no trade quanto pedem pelo seu item com mais um mod, um por um. Se um deles vale bem mais, ele testa buscar só esse." },
+      { tag: "certo", title: "Preço de itens com Spirit", text: "O trade tem dois filtros com o mesmo texto, e o Codex usava o errado. Se você viu preço estranho em peça com Spirit, confira de novo." },
+    ],
+  },
+  {
     v: "1.6.1", date: "27 de dezembro de 2026", title: "O atalho de craft não troca mais a sua arma",
     lead: "O jogo lê o X mesmo com o Ctrl apertado. O atalho agora é Ctrl+F3.",
     items: [

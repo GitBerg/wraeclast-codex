@@ -14,6 +14,11 @@ Ficam em %APPDATA%\Wraeclast Codex. Instalar uma versão nova mantém tudo.
 A sessão do trade (POESESSID) é cifrada pelo Windows e só abre na sua conta deste PC.
 Ao desinstalar, ele pergunta se quer apagar os dados.
 
+NOVO NA 1.6.2
+O craft mostra primeiro se compensa: quanto gastaria, por quanto sairia e quanto teria que valer pra empatar.
+Mostra também quanto pedem pelo item com cada mod a mais.
+Preço de itens com Spirit corrigido: usava o filtro errado do trade.
+
 NOVO NA 1.6.1
 O atalho de craft virou Ctrl+F3: o Ctrl+X também trocava a arma no jogo.
 

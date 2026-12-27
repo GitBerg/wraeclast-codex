@@ -92,7 +92,8 @@ export function goals(s) {
 // roda o plano muitas vezes, parando quando o dinheiro acaba
 export function tryPlan(eng, item, infos, P, { prices, budget, runs = 60, seed = 5, value = null, now = null, ms = Infinity }) {
   const t0 = Date.now(), had = startMods(eng.gd, item, infos);
-  const rng = E.makeRng(seed, 0, 41), costs = [], missing = new Set(), use = {};
+  const rng = E.makeRng(seed, 0, 41), costs = [], missing = new Set(), use = {}, got = {};
+  const anyOf = infos.filter((i) => i.cond.any).flatMap((i) => i.cond.any);
   let spent = 0, ok = 0, n = 0, kept = 0;
   for (; n < runs && (n < 24 || Date.now() - t0 < ms); n++) {
     const { session, success } = E.runPlan(eng, item, infos, P, (rng.next() * 2 ** 32) >>> 0, 400, prices, budget);
@@ -102,7 +103,18 @@ export function tryPlan(eng, item, infos, P, { prices, budget, runs = 60, seed =
     const win = success && c <= budget;
     c = Math.min(c, budget);
     spent += c;
-    if (win) { ok++; costs.push(c); }
+    if (win) {
+      ok++; costs.push(c);
+      // qual dos mods aceitos veio: cada um vale um preço diferente
+      const old = [...had];
+      for (const m of session.item.mods) {
+        if (m.un || m.m < 0) continue;
+        const k = old.indexOf(m.m);
+        if (k >= 0) { old.splice(k, 1); continue; }
+        const o = anyOf.find((q) => q.side === sideName(eng.gd, m) && q.norm === eng.gd.norm(m.m) && (eng.gd.tier(eng.gd.bases[item.base].p, m.m)?.tier ?? 99) <= q.minTier);
+        if (o) got[modKey(o)] = (got[modKey(o)] ?? 0) + 1;
+      }
+    }
     if (win || had.every((m) => session.item.mods.some((x) => x.m === m))) kept++;
   }
   costs.sort((a, b) => a - b);
@@ -110,8 +122,9 @@ export function tryPlan(eng, item, infos, P, { prices, budget, runs = 60, seed =
   // sem saber quanto o item vale pronto, a melhor rota é a que mais chega lá; o custo só desempata
   const worth = value ?? budget * 5, floor = now ?? budget * 0.4;
   for (const k in use) use[k] /= n;
-  return { params: P, runs: n, chance, avg, lose, median: costs[costs.length >> 1] ?? null, p90: costs[Math.floor(costs.length * 0.9)] ?? null, use, missing: [...missing], score: missing.size ? -Infinity : chance * worth - avg - lose * floor };
+  return { params: P, runs: n, chance, avg, lose, median: costs[costs.length >> 1] ?? null, got, p90: costs[Math.floor(costs.length * 0.9)] ?? null, use, missing: [...missing], score: missing.size ? -Infinity : chance * worth - avg - lose * floor };
 }
+export const modKey = (e) => `${e.side}|${e.norm}`;
 const startMods = (gd, item, infos) => [...E.assign(gd, item, infos).good].map((i) => item.mods[i].m);
 const keyOf = (p) => JSON.stringify({ ...p, ban: 0 });
 export function* ownSteps(eng, { item, conds, prices, budget, own = true, value = null, now = null, maxMs = 4500, finalRuns = 600 }) {
@@ -146,6 +159,29 @@ export function* ownSteps(eng, { item, conds, prices, budget, own = true, value 
   return [hit[0], safe, hit.find((r) => !r.params.safe), ...hit].filter((r) => { const k = r && `${r.chance.toFixed(3)}|${r.avg.toFixed(1)}`; return r && !same.has(k) && same.add(k); }).slice(0, 4);
 }
 export function ownSearch(eng, req) { const g = ownSteps(eng, req); for (;;) { const n = g.next(); if (n.done) return n.value; } }
+
+/** Preço médio do item pronto, pesando cada mod pela frequência com que ele vem. null quando nenhum deles tem preço. */
+export function mixValue(got, price) {
+  let sum = 0, n = 0;
+  for (const [k, q] of Object.entries(got ?? {})) if (price[k] != null) { sum += price[k] * q; n += q; }
+  return n ? sum / n : null;
+}
+/** Só os mods que valem perto do melhor: aceitar os baratos sobe a chance e derruba o preço. */
+export const worthwhile = (list, price) => { const top = Math.max(...list.map((e) => price[modKey(e)] ?? 0)); return top > 0 ? list.filter((e) => (price[modKey(e)] ?? 0) >= top * 0.5) : list; };
+export const gainOf = (r, value, now) => (value == null ? null : r.chance * (value - (now ?? 0)) - r.avg);
+/**
+ * Vale a pena? goals: [{ chance, avg, value, gain }]. "no": toda meta com preço perde dinheiro. "maybe": falta preço pra dizer.
+ * need: por quanto o item pronto teria que sair pra empatar na meta mais provável.
+ */
+export function verdict(list, now = null) {
+  const on = list.filter((g) => g.chance > 0), known = on.filter((g) => g.gain != null).sort((a, b) => b.gain - a.gain), best = known[0] ?? null;
+  if (!on.length) return { kind: "none", best: null };
+  if (best?.gain > 0) return { kind: best.chance < 0.12 ? "bet" : "yes", best };
+  if (known.length < on.length || !best) return { kind: "maybe", best };
+  // tudo perde: explica com a meta mais provável, que é a que a pessoa tentaria
+  const likely = [...known].sort((a, b) => b.chance - a.chance)[0];
+  return { kind: "no", best: likely, need: likely.avg / likely.chance + (now ?? 0) };
+}
 
 /**
  * Continuar ou parar? Compara o que se espera ganhar continuando com vender como está.

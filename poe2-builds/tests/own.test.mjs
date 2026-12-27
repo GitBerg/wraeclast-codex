@@ -75,3 +75,27 @@ test("parar ou continuar: orçamento, prejuízo, chance baixa, perda e o caminho
   assert.equal(why({ spent: 80 }), "near");
   assert.equal(why({ spent: 45, chance: 0.2 }), "worse");
 });
+
+test("gastar divine pra receber exalted não é recomendado", () => {
+  const ex = 1, d = 300;
+  const g = (chance, avg, value) => ({ chance, avg, value, gain: O.gainOf({ chance, avg }, value, ex) });
+  const no = O.verdict([g(0.57, 6.4 * d, 5), g(0.027, 89, 4 * d)], ex);
+  assert.equal(no.kind, "no");
+  assert.equal(no.best.chance, 0.57);
+  assert.ok(no.need > 11 * d);
+  assert.equal(O.verdict([g(0.57, 6.4 * d, 40 * d)], ex).kind, "yes");
+  assert.equal(O.verdict([g(0.05, d, 80 * d)], ex).kind, "bet");
+  assert.equal(O.verdict([g(0.57, d, null)], ex).kind, "maybe");
+  assert.equal(O.verdict([g(0, d, null)], ex).kind, "none");
+});
+test("o valor pronto pesa cada mod pela frequência, e o alvo fica só com o que vale", () => {
+  assert.equal(O.mixValue({ a: 3, b: 1, c: 9 }, { a: 10, b: 50, c: null }), 20);
+  assert.equal(O.mixValue({ c: 1 }, {}), null);
+  const l = [{ side: "prefix", norm: "x" }, { side: "prefix", norm: "y" }];
+  assert.deepEqual(O.worthwhile(l, { "prefix|x": 100, "prefix|y": 5 }).map((e) => e.norm), ["x"]);
+  const s = O.readSheet(gd, RING), conds = O.condsOf(s, O.goals(s)[0].want);
+  const [r] = O.ownSearch(eng, { item: s.item, conds, prices, budget: 80 * div, maxMs: 1500, finalRuns: 100 });
+  const names = O.accepted(s, "prefix").map(O.modKey);
+  assert.ok(Object.values(r.got).reduce((a, b) => a + b, 0) >= r.chance * r.runs * 0.99);
+  assert.ok(Object.keys(r.got).every((k) => names.includes(k)));
+});
