@@ -44,8 +44,10 @@ try {
 
   spawn(exe, ["--remote-debugging-port=9333"], { detached: true, stdio: "ignore" }).unref();
   const m = await page(/^http:\/\/localhost:\d+\/$/);
-  await wait(4000);
-  check("tela de escolha aparece", (await m("document.querySelectorAll('.phc').length")) === 2);
+  // a primeira abertura numa máquina lenta passa fácil de 4 s
+  let cards = 0;
+  for (let i = 0; i < 30 && cards !== 2; i++) { await wait(1000); cards = await m("document.querySelectorAll('.phc').length").catch(() => 0); }
+  check("tela de escolha aparece", cards === 2, cards);
   act("foto", join(OUT, "1-escolha.png"));
   await m("document.querySelector('.phc[data-v=endgame]').click()");
   await wait(1500);
