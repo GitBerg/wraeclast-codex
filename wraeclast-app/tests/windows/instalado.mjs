@@ -46,8 +46,9 @@ try {
   const m = await page(/^http:\/\/localhost:\d+\/$/);
   // a primeira abertura numa máquina lenta passa fácil de 4 s
   let cards = 0;
+  const tA = Date.now();
   for (let i = 0; i < 30 && cards !== 2; i++) { await wait(1000); cards = await m("document.querySelectorAll('.phc').length").catch(() => 0); }
-  check("tela de escolha aparece", cards === 2, cards);
+  check("tela de escolha aparece", cards === 2, `${cards} em ${((Date.now() - tA) / 1000).toFixed(1)} s`);
   act("foto", join(OUT, "1-escolha.png"));
   await m("document.querySelector('.phc[data-v=endgame]').click()");
   await wait(1500);
@@ -133,8 +134,9 @@ try {
   writeFileSync(prefsFile, JSON.stringify({ ...JSON.parse(readFileSync(prefsFile, "utf8")), seen: "1.4.6" }));
   spawn(exe, ["--remote-debugging-port=9333"], { detached: true, stdio: "ignore" }).unref();
   const w = await page(/^http:\/\/localhost:\d+\/$/);
-  await wait(5000);
-  check("novidades aparecem depois de atualizar", (await w("document.querySelectorAll('.nw-i').length")) > 3);
+  let news = 0, t2 = Date.now();
+  for (let i = 0; i < 60 && news <= 3; i++) { await wait(500); news = await w("document.querySelectorAll('.nw-i').length").catch(() => 0); }
+  check("novidades aparecem depois de atualizar", news > 3, `${news} itens em ${((Date.now() - t2) / 1000).toFixed(1)} s`);
   act("foto", join(OUT, "9-novidades.png"));
   check("motor novo responde", await w("fetch('/api/engine/test',{method:'POST'}).then(r=>r.json()).then(x=>!!x.ok)"));
   note("motor", await w("fetch('/api/engine').then(r=>r.json()).then(x=>x.version)"));
