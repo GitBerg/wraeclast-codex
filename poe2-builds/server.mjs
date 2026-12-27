@@ -11,7 +11,7 @@ import { farm, crafts } from "./lib/store.mjs";
 import { marketPrice } from "./lib/market.mjs";
 import { request, setConfig, rateStatus } from "./lib/net.mjs";
 import { loadBuild, parseBuildXml, identifyLink, decodeCode } from "./lib/pob.mjs";
-import { engineStatus, installEngine } from "./lib/engine.mjs";
+import { engineStatus, installEngine, testEngine } from "./lib/engine.mjs";
 import { scanPobBuilds, readPobBuild, pobFileMtime, scanBuildFiles, readLocalBuildFile, downloadsDir } from "./lib/folders.mjs";
 import { diagnose, stageList } from "./lib/doctor.mjs";
 import { importFromPage, mobalyticsExtras } from "./lib/guides.mjs";
@@ -711,6 +711,7 @@ const routes = [
     installEngine().catch(() => {});
     return engineStatus();
   }],
+  ["POST", /^\/api\/engine\/test$/, async () => testEngine()],
   ["GET", /^\/api\/local\/pob$/, async () => scanPobBuilds(config)],
   ["GET", /^\/api\/local\/build-files$/, async () => ({ downloads: downloadsDir(), planner: plannerFolder(), groups: scanBuildFiles(knownHashes()) })],
   ["GET", /^\/api\/discover$/, async (req, m, url) => discoverLinks(url.searchParams.get("asc") ?? "", url.searchParams.get("skill") ?? "")],

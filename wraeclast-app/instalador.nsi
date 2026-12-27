@@ -41,11 +41,55 @@ VIAddVersionKey /LANG=1046 "LegalCopyright" "Projeto de fã, sem vínculo com a 
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 
+; Atualização feita pelo próprio aplicativo, sem telas:
+;   /S /PREPARAR          com o aplicativo aberto, deixa a versão nova pronta em "<pasta>-novo"
+;   /S /TROCAR /REABRIR   espera o aplicativo fechar, troca as pastas e abre de novo
+; Se a troca não der, instala por cima do jeito normal: nunca fica sem programa.
+Var Modo
+Var Reabrir
+Var Trocou
+Function .onInit
+  StrCpy $Modo ""
+  StrCpy $Reabrir "0"
+  StrCpy $Trocou "0"
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/PREPARAR" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Modo "preparar"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/TROCAR" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Modo "trocar"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/REABRIR" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Reabrir "1"
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
 ; Fecha só este programa, pelo nome dele
 !macro Fechar
   nsExec::Exec 'taskkill /IM "${EXE}" /F'
   Pop $0
   Sleep 700
+!macroend
+
+!macro ApagarPrograma PASTA
+  Delete "${PASTA}\*.dll"
+  Delete "${PASTA}\*.pak"
+  Delete "${PASTA}\*.bin"
+  Delete "${PASTA}\icudtl.dat"
+  Delete "${PASTA}\vk_swiftshader_icd.json"
+  Delete "${PASTA}\LICENSE"
+  Delete "${PASTA}\LICENSES.chromium.html"
+  Delete "${PASTA}\version"
+  Delete "${PASTA}\LEIA-ME.txt"
+  Delete "${PASTA}\${EXE}"
+  Delete "${PASTA}\Desinstalar.exe"
 !macroend
 
 ; O nome da pasta escolhida pode já ter outras coisas: o programa mora sempre numa pasta só dele
@@ -57,19 +101,81 @@ Function .onVerifyInstDir
   ${EndIf}
 FunctionEnd
 
+Function Trocar
+  SetOutPath "$TEMP" ; senão esta própria janela segura a pasta
+  ${IfNot} ${FileExists} "$INSTDIR-novo\pronto-${VERSAO}.txt"
+    Return
+  ${EndIf}
+  RMDir /r "$INSTDIR-antigo"
+  StrCpy $R2 0
+  ${Do}
+    ClearErrors
+    Rename "$INSTDIR" "$INSTDIR-antigo"
+    ${IfNot} ${Errors}
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R2 $R2 + 1
+    ${If} $R2 == 25 ; 5 s: o aplicativo não fechou sozinho
+      !insertmacro Fechar
+    ${EndIf}
+    ${If} $R2 >= 50
+      Return
+    ${EndIf}
+    Sleep 200
+  ${Loop}
+  ClearErrors
+  Rename "$INSTDIR-novo" "$INSTDIR"
+  ${If} ${Errors}
+    Rename "$INSTDIR-antigo" "$INSTDIR"
+    Return
+  ${EndIf}
+  Delete "$INSTDIR\pronto-${VERSAO}.txt"
+  StrCpy $Trocou "1"
+FunctionEnd
+
 Section "Programa"
+  ${If} $Modo == "preparar"
+    RMDir /r "$INSTDIR-novo"
+    StrCpy $R3 "$INSTDIR"
+    StrCpy $INSTDIR "$INSTDIR-novo"
+    Goto copiar
+  ${EndIf}
+  ${If} $Modo == "trocar"
+    Call Trocar
+    ${If} $Trocou == "1"
+      Goto registro
+    ${EndIf}
+  ${EndIf}
   !insertmacro Fechar
   ; versão anterior deste aplicativo sai inteira (seus dados ficam em outra pasta)
   ${If} ${FileExists} "$INSTDIR\${EXE}"
     RMDir /r "$INSTDIR\resources"
     RMDir /r "$INSTDIR\locales"
   ${EndIf}
+  copiar:
   SetOutPath "$INSTDIR"
   SetOverwrite on
+  ClearErrors
   File /r "${APP}\*.*"
-  CreateShortCut "$DESKTOP\${NOME}.lnk" "$INSTDIR\${EXE}"
-  CreateShortCut "$SMPROGRAMS\${NOME}.lnk" "$INSTDIR\${EXE}"
   WriteUninstaller "$INSTDIR\Desinstalar.exe"
+  ${If} $Modo == "preparar"
+    ${If} ${Errors}
+      SetErrorLevel 3
+    ${Else}
+      FileOpen $R4 "$INSTDIR\pronto-${VERSAO}.txt" w
+      FileWrite $R4 "${VERSAO}"
+      FileClose $R4
+    ${EndIf}
+    StrCpy $INSTDIR "$R3"
+    Goto fim
+  ${EndIf}
+  registro:
+  ; numa atualização, o atalho que a pessoa apagou da área de trabalho continua apagado
+  ${If} $Modo == ""
+  ${OrIf} ${FileExists} "$DESKTOP\${NOME}.lnk"
+    CreateShortCut "$DESKTOP\${NOME}.lnk" "$INSTDIR\${EXE}"
+  ${EndIf}
+  CreateShortCut "$SMPROGRAMS\${NOME}.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "Software\WraeclastCodex" "AppDir" "$INSTDIR"
   WriteRegStr HKCU "${CHAVE}App" "DisplayName" "${NOME}"
   WriteRegStr HKCU "${CHAVE}App" "DisplayVersion" "${VERSAO}"
@@ -82,6 +188,23 @@ Section "Programa"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${CHAVE}App" "EstimatedSize" "$0"
+  ${If} $Reabrir == "1"
+    SetOutPath "$INSTDIR"
+    Exec '"$INSTDIR\${EXE}"'
+    SetOutPath "$TEMP"
+  ${EndIf}
+  ${If} $Trocou == "1"
+    ; arquivo seu que estava na pasta do programa volta pra ela
+    RMDir /r "$INSTDIR-antigo\resources"
+    RMDir /r "$INSTDIR-antigo\locales"
+    !insertmacro ApagarPrograma "$INSTDIR-antigo"
+    RMDir "$INSTDIR-antigo"
+    ${If} ${FileExists} "$INSTDIR-antigo\*.*"
+      CopyFiles /SILENT "$INSTDIR-antigo\*.*" "$INSTDIR"
+      RMDir /r "$INSTDIR-antigo"
+    ${EndIf}
+  ${EndIf}
+  fim:
 SectionEnd
 
 Section "Uninstall"
@@ -93,19 +216,11 @@ Section "Uninstall"
   ; só os arquivos do programa, um a um: nada que você tenha posto na pasta é apagado
   RMDir /r "$INSTDIR\resources"
   RMDir /r "$INSTDIR\locales"
-  Delete "$INSTDIR\*.dll"
-  Delete "$INSTDIR\*.pak"
-  Delete "$INSTDIR\*.bin"
-  Delete "$INSTDIR\icudtl.dat"
-  Delete "$INSTDIR\vk_swiftshader_icd.json"
-  Delete "$INSTDIR\LICENSE"
-  Delete "$INSTDIR\LICENSES.chromium.html"
-  Delete "$INSTDIR\version"
-  Delete "$INSTDIR\LEIA-ME.txt"
-  Delete "$INSTDIR\${EXE}"
-  Delete "$INSTDIR\Desinstalar.exe"
+  !insertmacro ApagarPrograma "$INSTDIR"
+  RMDir /r "$INSTDIR-novo"
+  RMDir /r "$INSTDIR-antigo"
   RMDir "$INSTDIR"
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Apagar também os seus dados?$\r$\n$\r$\n(builds, personagem, farm, ajustes e a sessão do trade)$\r$\n$\r$\nEscolha Não para reinstalar depois sem perder nada." /SD IDNO IDNO fim
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Apagar também os seus dados?$\r$\n$\r$\n(builds, personagem, farm, ajustes e a sessão do trade)$\r$\n$\r$\nEscolha Não para reinstalar depois sem perder nada." /SD IDNO IDNO acabou
   RMDir /r "$APPDATA\Wraeclast Codex"
-  fim:
+  acabou:
 SectionEnd

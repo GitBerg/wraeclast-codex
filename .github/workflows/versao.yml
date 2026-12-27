@@ -11,7 +11,7 @@ concurrency:
   group: publicar
   cancel-in-progress: false
 env:
-  MOTOR: v0.27.0
+  MOTOR: v0.28.0
 jobs:
   testes:
     runs-on: ubuntu-latest
@@ -58,7 +58,7 @@ jobs:
           node build.mjs
           test -f "saida/Wraeclast-Codex-Setup-${{ needs.testes.outputs.versao }}.exe"
       - name: Provar o instalador
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: node wraeclast-app/tests/windows/instalado.mjs "wraeclast-app/saida/Wraeclast-Codex-Setup-${{ needs.testes.outputs.versao }}.exe" fotos
       - name: Publicar
         env: { GH_TOKEN: "${{ github.token }}" }

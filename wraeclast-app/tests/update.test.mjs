@@ -41,3 +41,26 @@ test("sem repositório, sem arquivo conferível ou versão igual: nada", async (
   assert.equal((await make(t).check()).new, null);
   t.close();
 });
+test("prepara antes de avisar que está pronta, e na próxima abertura troca uma vez só", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "upd-")), s = await serve(), seen = [];
+  const u = make(s, { dir, prepare: async (f) => { seen.push(existsSync(f)); } });
+  await u.check();
+  const st = [];
+  await u.download((x) => st.push(x.state));
+  assert.deepEqual(seen, [true]);
+  assert.ok(st.includes("down") && st.indexOf("prep") < st.indexOf("ready"), st.join());
+  const next = make(s, { dir });
+  assert.equal(await next.pending(), u.file());
+  assert.equal(await next.pending(), null); // tentou e não trocou: abre normal
+  assert.equal((await next.check()).state, "ready"); // e não baixa de novo
+  const after = make(s, { dir, have: "1.2.0" });
+  assert.equal(await after.pending(), null);
+  assert.equal(existsSync(u.file()), false); // já é a nova: limpa
+  s.close();
+});
+test("preparar falhou: ainda dá pra reiniciar", async () => {
+  const s = await serve(), u = make(s, { prepare: async () => { throw new Error("disco cheio"); } });
+  await u.check();
+  assert.equal((await u.download()).state, "ready");
+  s.close();
+});

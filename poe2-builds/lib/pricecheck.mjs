@@ -154,17 +154,47 @@ function buildQuery({ g, k, item, rows }, { pct, need, status, skip = [] }) {
   return q;
 }
 
-export function estimate(list, { exact, total }) {
-  const v = list.map((x) => x.ex).filter((x) => x > 0).sort((a, b) => a - b);
+// Quanto pedir. Todo anúncio achado tem os mods marcados iguais ou melhores que os seus: o mais barato que dá pra comprar é o teto.
+// Quem pede caro não entra na conta: pedir não é vender.
+const HOUR = 3600000;
+export function estimate(list, { exact, total, now = Date.now() }) {
+  const v = list.filter((x) => x.ex > 0).map((x) => ({ ...x, age: x.indexed ? Math.max(0, now - Date.parse(x.indexed)) : null })).sort((a, b) => a.ex - b.ex);
   if (!v.length) return null;
-  const at = (a, p) => a[Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * p)))];
-  // anúncio muito abaixo dos outros é isca ou erro
-  const mid = at(v, 0.5);
-  const ok = v.length >= 4 ? v.filter((x) => x >= mid * 0.45) : v;
-  const [low, med, high] = [at(ok, 0.15), at(ok, 0.5), at(ok, 0.85)];
-  const spread = high / low;
-  const trust = exact && ok.length >= 6 && spread <= 1.8 ? "alta" : ok.length >= 4 && spread <= 3 ? "média" : "baixa";
-  return { value: med, low, high, trust, bait: v.length - ok.length, total };
+  let i = 0, bait = 0, fresh = 0;
+  while (i < v.length - 1 && i < 3) {
+    const [a, b] = [v[i], v[i + 1]];
+    if (a.ex >= b.ex * 0.5) break;
+    // isca só existe quando o vendedor precisa responder; compra instantânea barata e parada é preço de verdade
+    if (!a.instant) bait++;
+    else if (a.age != null && a.age < 3 * HOUR) fresh++;
+    else break;
+    i++;
+  }
+  const ok = v.slice(i);
+  const value = ok[0].ex;
+  const near = ok.filter((x) => x.ex <= value * 1.5).length;
+  const stuck = ok.find((x) => x.instant && x.age > 24 * HOUR && x.ex <= value * 1.5) ?? null;
+  // acima do que está parado ninguém paga, nem com paciência
+  const high = stuck ? Math.max(value, stuck.ex) : Math.max(...ok.slice(0, 5).map((x) => x.ex).filter((x) => x <= value * 2));
+  const trust = exact && near >= 3 ? "alta" : near >= 2 ? "média" : "baixa";
+  return { value, high, trust, exact, bait, fresh, near, stuck: stuck && { ex: stuck.ex, age: stuck.age }, top: ok.at(-1).ex, total };
+}
+
+// Cada anúncio contra o seu item, só nos mods que entraram na busca
+export function against(rows, mods) {
+  let sum = 0, n = 0, miss = 0;
+  const list = [];
+  const num = new Map();
+  for (const m of mods) { const k = template(m), x = modValue(m); if (x != null) num.set(k, (num.get(k) ?? 0) + x); }
+  for (const r of rows) {
+    if (!r.on || !r.id || r.value == null || r.exact || r.tier || r.key === "ele" || r.key === "chaos") continue;
+    const his = num.get(template(r.label));
+    if (his == null) { miss++; list.push({ label: r.label, mine: r.value, his: null }); continue; }
+    list.push({ label: r.label, mine: r.value, his });
+    if (r.value) { sum += ((r.neg ? r.value - his : his - r.value) / Math.abs(r.value)); n++; }
+  }
+  const d = n ? sum / n : null;
+  return { list, tag: miss ? "less" : d == null ? null : d > 0.1 ? "better" : d < -0.1 ? "worse" : "same" };
 }
 
 const cache = new Map();
@@ -210,7 +240,7 @@ export async function priceCheck({ text, league, on = null, range = 0, ranges = 
   }
   const rate = (c) => (c === "exalted" ? 1 : eco?.items?.[NAMES[c]]?.ex ?? null);
   const raw = best.total ? await fetchListings(best.r.id, best.r.result.slice(0, 10)) : [];
-  const listings = raw.filter((x) => x.price).map((x) => ({ amount: x.price.amount, currency: x.price.currency, ex: rate(x.price.currency) == null ? null : x.price.amount * rate(x.price.currency), ilvl: x.ilvl, instant: x.instant, indexed: x.indexed, mods: x.explicits.slice(0, 8) }));
+  const listings = raw.filter((x) => x.price).map((x) => ({ amount: x.price.amount, currency: x.price.currency, ex: rate(x.price.currency) == null ? null : x.price.amount * rate(x.price.currency), ilvl: x.ilvl, instant: x.instant, indexed: x.indexed, mods: x.explicits.slice(0, 8), vs: unid ? null : against(p.rows, x.explicits) }));
   const loose = !unid && best.s.need < n ? { need: best.s.need, of: n } : null;
   const out = { rows: view, listings, total: best.total, url: tradeUrl(league, best.r.id), loose, pct: best.s.pct, ...(unid ? { unid: true, skipped: best.s.skip ?? [], maybe: p.g.rarity === "UNIQUE" && p.k.kind === "gear" ? uniquesOn(p.item.base).slice(0, 12) : [] } : {}), est: estimate(listings, { exact: !loose && !best.s.skip, total: best.total }) };
   cache.set(key, { at: Date.now(), out });

@@ -1,4 +1,4 @@
-WRAECLAST CODEX 1.4
+WRAECLAST CODEX 1.5
 
 Builds, craft e mapas de Path of Exile 2, num aplicativo de Windows.
 
@@ -13,6 +13,18 @@ SEUS DADOS
 Ficam em %APPDATA%\Wraeclast Codex. Instalar uma versão nova mantém tudo.
 A sessão do trade (POESESSID) é cifrada pelo Windows e só abre na sua conta deste PC.
 Ao desinstalar, ele pergunta se quer apagar os dados.
+
+NOVO NA 1.5
+O Codex se atualiza por trás: baixa, se prepara e, quando você reinicia, volta na versão nova em segundos. Sem telas de instalador.
+Quem vem da 1.4 ainda vê o instalador uma última vez.
+Depois de atualizar, aparece um resumo do que mudou (fica guardado em Ajustes > Aplicativo).
+Mapas > Começo: seis etapas do primeiro mapa ao farm, conferidas pelo seu personagem e pelas suas medições.
+Mapas > Meta: todas as mecânicas em ordem, com o lucro que jogadores mediram, custo, risco e o que você mediu. Conferido em 26/12, patch 1.0.1.
+Estratégias novas: mapas Cleansed, corrida de Citadels, Grand Expedition com Olroth, Trial of Chaos e essências. Castelos refeito.
+Motor de cálculo: Path of Building v0.28.0, com andamento e teste na tela ao atualizar. Ele não se perde mais quando o Codex atualiza.
+Personagem: o poe.ninja abre encaixado no Codex, e no fim aparece o que mudou.
+Corrigido: o preço do item segue o mais barato igual ou melhor que o seu. Clique num anúncio pra comparar mod por mod.
+Meu farm conta mortes e tier, e aceita valores em Divine.
 
 NOVO NA 1.4
 Corrigido: o tablet é avaliado pela mecânica dele (Ritual, Breach, Abyss...), e não pela estratégia escolhida em Mapas. Aparecem os seus valores.

@@ -56,6 +56,8 @@ export const farm = createStore("farm", (x) => ({
   league: str(x.league, 80),
   date: /^\d{4}-\d{2}-\d{2}/.test(x.date ?? "") ? str(x.date, 30) : new Date().toISOString(),
   maps: num(x.maps, 10000),
+  ...(x.deaths == null || x.deaths === "" ? {} : { deaths: num(x.deaths, 10000) }),
+  ...(num(x.tier, 16) ? { tier: num(x.tier, 16) } : {}),
   minutes: num(x.minutes, 100000),
   costEx: num(x.costEx),
   drops: (Array.isArray(x.drops) ? x.drops : []).slice(0, 80).map((d) => ({ name: str(d.name), qty: num(d.qty, 1e7), ex: num(d.ex) })).filter((d) => d.name && d.qty > 0),

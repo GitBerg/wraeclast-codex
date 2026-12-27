@@ -1,6 +1,8 @@
 // Prova do instalador num Windows de verdade: instala, abre, usa o overlay por cima de uma janela com nome de jogo e desinstala.
 // Uso: node instalado.mjs <instalador.exe> <pasta das fotos>
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,6 +93,67 @@ try {
   game.kill();
   await wait(2500);
   check("some fora do jogo", (await m("codexApp.overlay.state()")).held === true);
+
+  // ---------- atualização sem instalador ----------
+  const V = /([\d.]+)\.exe$/.exec(setup)[1], bytes = readFileSync(setup);
+  const api = createServer((q, a) => {
+    if (q.url.endsWith(".exe")) return a.end(bytes);
+    a.end(JSON.stringify({ tag_name: `v${V}`, body: "teste", assets: [{ name: `Wraeclast-Codex-Setup-${V}.exe`, size: bytes.length, digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`, browser_download_url: `http://127.0.0.1:9444/a.exe` }] }));
+  }).listen(9444, "127.0.0.1");
+  const kill = async () => { spawnSync("taskkill", ["/IM", "Wraeclast Codex.exe", "/F"]); await wait(2500); };
+  await kill();
+  writeFileSync(join(dir, "meu-arquivo.txt"), "meu");
+  writeFileSync(join(dir, "resources", "velho.txt"), "velho");
+  const env = { ...process.env, CODEX_HAVE: "1.0.0", CODEX_REPO_API: "http://127.0.0.1:9444" };
+  spawn(exe, ["--remote-debugging-port=9333"], { detached: true, stdio: "ignore", env }).unref();
+  const u = await page(/^http:\/\/localhost:\d+\/$/);
+  let s2 = null;
+  const t0 = Date.now();
+  for (let i = 0; i < 240; i++) { s2 = await u("codexApp.update.state()"); if (s2.state === "ready" || s2.error) break; await wait(1000); }
+  check("baixa e se prepara sozinho", s2.state === "ready", `${JSON.stringify(s2)} em ${Math.round((Date.now() - t0) / 1000)} s`);
+  check("versão nova pronta ao lado", existsSync(join(`${dir}-novo`, `pronto-${V}.txt`)));
+  await wait(1500);
+  check("convite pra reiniciar", /pronto/.test(await u("document.querySelector('.job')?.innerText ?? ''")));
+  act("foto", join(OUT, "7-pronto.png"));
+  const t1 = Date.now();
+  u("codexApp.update.run()").catch(() => {});
+  await wait(1200);
+  let back = 0;
+  for (let i = 0; i < 300 && !back; i++) { await wait(200); if (!(await targets()).length && await fetch("http://localhost:4980/api/engine").then((x) => x.ok).catch(() => false)) back = Date.now() - t1; }
+  check("fecha e volta sozinho", back > 0, `${(back / 1000).toFixed(1)} s`);
+  await wait(6000);
+  act("foto", join(OUT, "8-voltou.png"));
+  check("trocou a pasta inteira", !existsSync(join(dir, "resources", "velho.txt")) && existsSync(exe) && existsSync(join(dir, "Desinstalar.exe")));
+  check("arquivo da pessoa continua lá", existsSync(join(dir, "meu-arquivo.txt")));
+  check("sem sobra da troca", !existsSync(`${dir}-novo`) && !existsSync(`${dir}-antigo`));
+  await kill();
+  const prefsFile = join(data, "aplicativo.json");
+  writeFileSync(prefsFile, JSON.stringify({ ...JSON.parse(readFileSync(prefsFile, "utf8")), seen: "1.4.6" }));
+  spawn(exe, ["--remote-debugging-port=9333"], { detached: true, stdio: "ignore" }).unref();
+  const w = await page(/^http:\/\/localhost:\d+\/$/);
+  await wait(5000);
+  check("novidades aparecem depois de atualizar", (await w("document.querySelectorAll('.nw-i').length")) > 3);
+  act("foto", join(OUT, "9-novidades.png"));
+  check("motor novo responde", await w("fetch('/api/engine/test',{method:'POST'}).then(r=>r.json()).then(x=>!!x.ok)"));
+  note("motor", await w("fetch('/api/engine').then(r=>r.json()).then(x=>x.version)"));
+  await w("fetch('/api/engine/install',{method:'POST'}).then(r=>r.status)");
+  let e = null;
+  for (let i = 0; i < 120; i++) { await wait(1000); e = await w("fetch('/api/engine').then(r=>r.json())"); if (!e.installing) break; }
+  check("procurar motor novo termina com resultado", !!e.last && (e.last.ok || /403|429/.test(e.last.error)), JSON.stringify(e.last));
+  // com a versão pronta e o Codex fechado: a próxima abertura já troca
+  await kill();
+  spawn(exe, ["--remote-debugging-port=9333"], { detached: true, stdio: "ignore", env }).unref();
+  const y = await page(/^http:\/\/localhost:\d+\/$/);
+  for (let i = 0; i < 240; i++) { if ((await y("codexApp.update.state()")).state === "ready") break; await wait(1000); }
+  await kill();
+  writeFileSync(join(dir, "resources", "velho.txt"), "velho");
+  spawn(exe, [], { detached: true, stdio: "ignore" , env }).unref();
+  let ok2 = false;
+  for (let i = 0; i < 60 && !ok2; i++) { await wait(1000); ok2 = !existsSync(join(dir, "resources", "velho.txt")) && await fetch("http://localhost:4980/api/engine").then((x) => x.ok).catch(() => false); }
+  check("deixou pra depois: entra na próxima abertura", ok2);
+  await wait(3000);
+  api.close();
+  await kill();
   r = spawnSync(join(dir, "Desinstalar.exe"), ["/S", `_?=${dir}`], { timeout: 120000, windowsVerbatimArguments: true }); // o NSIS não aceita aspas em _?=
   check("desinstala", !existsSync(exe) && !existsSync(join(dir, "resources")), r.status);
   check("dados ficam guardados", existsSync(data));

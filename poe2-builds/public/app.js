@@ -4,8 +4,12 @@ import { startEmbers } from "./embers.js";
 import { startSelects } from "./select.js";
 import { startNumbers, startHints, askConfirm, askText } from "./controls.js";
 import { initCraft, renderCraft, pasteItem, craftLive } from "./craft.js";
-import { initJuice, renderJuice, juicePaste, juiceChecking } from "./juice.js";
+import { initJuice, renderJuice, juiceGo, juicePaste, juiceChecking } from "./juice.js";
 import { SLOT_PT, ROMAN, SET_SUFFIX, BODY_RUNE_PT } from "./slots.js";
+import { startStale } from "./start.js";
+import { job } from "./jobs.js";
+import { initNews, newsOnStart } from "./news.js";
+import { initNinja, openNinjaPanel } from "./ninja-panel.js";
 import { initExtras, bindExtras, startHtml, tourHtml, historyHtml, historyStale, filterHtml, checkVersions, engineNote, versionsStale, appUpdateHtml } from "./extras.js";
 import { initOverlay, overlayItem, overlayPane, overlaySay, syncOverlay } from "./overlay-host.js";
 import { campaignPage, choiceHtml, levelOf, setLevel } from "./campaign.js";
@@ -1691,7 +1695,7 @@ const AREA_ICO = { defesa: "🛡", dano: "⚔", clear: "➶", geral: "⚠", "ár
 function engineBanner() {
   const e = state.engine;
   if (!e || e.installed) return "";
-  if (e.installing) return `<div class="engine-bar panel"><span class="spinner"></span><div class="grow"><b>Instalando o motor de cálculo…</b><div class="muted mono">${esc(e.installing.at(-1) ?? "")}</div></div></div>`;
+  if (e.installing) return `<div class="engine-bar panel"><span class="spinner"></span><div class="grow"><b>Preparando o motor de cálculo…</b><div class="muted">O andamento está no aviso do canto da tela. As contas aparecem aqui quando terminar.</div></div></div>`;
   return `<div class="engine-bar panel"><span class="engine-ico">⚙</span><div class="grow"><b>Ligue o motor de cálculo</b><div class="muted">É o próprio Path of Building rodando escondido: calcula seu DPS, o maior golpe que você aguenta e quanto cada troca de item, passiva ou suporte rende de verdade. Baixa ~40 MB do GitHub, uma vez.</div>${e.error ? `<div class="bad-txt">${esc(e.error)}</div>` : ""}</div><button class="btn gold" data-action="engine-install">Instalar</button></div>`;
 }
 
@@ -1813,26 +1817,72 @@ async function loadDoctor() {
   } else renderDoctor();
 }
 
-async function installEngine() {
+const ENGINE_STEPS = ["Procurar", "Baixar", "Trocar", "Testar"];
+// o que o motor está fazendo agora, em palavras
+const engineNow = (x) => {
+  const g = x?.job;
+  if (!g || g.stage === "look") return [0, { text: "Procurando a versão mais nova do Path of Building…" }];
+  if (g.stage === "down") return [1, { pct: g.total ? (g.done / g.total) * 100 : null, text: g.total ? `${g.from && g.from !== g.tag ? `${g.from} → ` : ""}${g.tag ?? ""}: ${g.done.toLocaleString("pt-BR")} de ${g.total.toLocaleString("pt-BR")} arquivos` : `Listando os arquivos da ${g.tag ?? "versão nova"}…` }];
+  if (g.stage === "swap") return [2, { text: "Trocando o motor antigo pelo novo…" }];
+  return [3, { text: "Conferindo…" }];
+};
+let engineJob = false;
+// leva a pessoa pra tela de que o texto fala: { view, tab, strat, settings }
+async function goTo(g) {
+  if (g.settings) return openSettings(g.settings);
+  if (!canView(g.view)) return alertBox("Isso fica no modo Endgame. Troque no alto da tela.", "info");
+  if (g.tab && g.view === "juice") juiceGo(g.tab, g.strat);
+  if (g.tab && g.view === "tools") state.toolTab = g.tab;
+  state.view = g.view;
+  await render();
+  window.scrollTo({ top: 0 });
+}
+async function installEngine(resume = false) {
+  if (engineJob) return;
+  engineJob = true;
+  const had = state.engine?.installed;
+  const j = job("engine", { title: had ? "Atualizando o motor de cálculo" : "Instalando o motor de cálculo", steps: ENGINE_STEPS });
+  const again = { label: "Tentar de novo", run: () => installEngine() };
+  const paint = () => { renderDoctor(); paintEnginePane(); };
   try {
-    state.engine = await api("/api/engine/install", { method: "POST" });
-  } catch (e) {
-    return alertBox(e.message);
-  }
-  renderDoctor();
-  const tick = async () => {
-    state.engine = await api("/api/engine").catch(() => state.engine);
-    renderDoctor();
-    if (state.engine?.installing) return setTimeout(tick, 1500);
-    if (state.engine?.installed) {
-      alertBox("Motor de cálculo instalado.", "info", 4000);
-      versionsStale();
-      historyStale();
+    if (!resume) state.engine = await api("/api/engine/install", { method: "POST" });
+    paint();
+    for (;;) {
+      j.step(...engineNow(state.engine));
+      await new Promise((r) => setTimeout(r, 600));
+      state.engine = await api("/api/engine").catch(() => state.engine);
+      paintEnginePane();
+      if (!state.engine?.installing) break;
+    }
+    const l = state.engine.last;
+    if (!l?.ok) throw new Error(l?.error ?? "a instalação parou no meio");
+    j.step(3, { text: "Fazendo uma conta de teste…" });
+    await api("/api/engine/test", { method: "POST" });
+    versionsStale();
+    historyStale();
+    if (l.same) j.done("Você já tem a versão mais nova", `Path of Building ${esc(l.to)}, testado agora.`);
+    else {
+      j.done(had ? "Motor de cálculo atualizado" : "Motor de cálculo instalado", `Path of Building ${l.from ? `${esc(l.from)} → ` : ""}<b>${esc(l.to)}</b>, testado e funcionando.${state.me ? " Refazendo as contas do seu personagem." : ""}`, { ms: 14000 });
       state.doctor.data = null;
-      loadDoctor();
-    } else alertBox(`Instalação falhou: ${state.engine?.error ?? "veja o terminal do Codex"}`);
-  };
-  setTimeout(tick, 1200);
+      if (state.view === "season") render();
+    }
+  } catch (e) {
+    j.fail("O motor não atualizou", `${esc(e.message)}${had ? "<br>O que você já tinha continua funcionando." : ""}`, { actions: [again] });
+  }
+  engineJob = false;
+  paint();
+}
+function paintEnginePane() {
+  const el = $("#engine-st");
+  if (!el) return;
+  const e = state.engine, btn = $("#engine-go");
+  if (!e) return;
+  const busy = !!e.installing || engineJob;
+  if (btn) { btn.disabled = busy; btn.innerHTML = busy ? '<span class="spinner"></span> Atualizando' : e.installed ? "Procurar e atualizar" : "Instalar"; }
+  const [, now] = engineNow(e);
+  const v = state.versions?.engine;
+  el.innerHTML = `<div class="eng"><div><small>Instalado</small><b>${e.installed ? esc(e.version ?? "sim") : "não"}</b></div><div><small>Mais novo</small><b class="${v?.old ? "gold-txt" : ""}">${v?.latest ? esc(v.latest) : "…"}</b></div><div><small>Situação</small><b class="${busy ? "" : e.installed && !v?.old ? "ok-txt" : "gold-txt"}">${busy ? "atualizando" : !e.installed ? "falta instalar" : v?.old ? "tem versão nova" : v?.latest ? "em dia" : "conferindo"}</b></div></div>
+    ${busy ? `<div class="job-bar ${now.pct == null ? "wait" : ""}"><i style="width:${now.pct ?? 35}%"></i></div><p class="muted small">${esc(now.text)}</p>` : e.last?.ok ? `<p class="ok-txt small">✓ ${e.last.same ? "Conferido agora: já era a mais nova." : `Atualizado${e.last.from ? ` de ${esc(e.last.from)}` : ""} pra ${esc(e.last.to)}.`}</p>` : e.last ? `<p class="bad-txt small">Não atualizou: ${esc(e.last.error)}</p>` : ""}`;
 }
 
 async function docAction(a) {
@@ -2296,6 +2346,7 @@ const ago = (ms) => {
 };
 
 async function afterMeChange() {
+  startStale();
   state.doctor = { data: null, loading: false, error: null };
   await loadSeason();
   resetHunt();
@@ -2328,7 +2379,7 @@ async function openMe() {
     <div id="pob-list" class="pob-list"><div class="muted"><span class="spinner"></span> procurando…</div></div>
     <p class="muted small">No Path of Building 2: <b>Importar/Exportar</b> → importe o personagem da sua conta → salve a build (Ctrl+S). Escolha aqui uma vez: quando você reimportar e salvar no PoB, o Codex pega a versão nova sozinho.</p>
     <div class="or-sep"><span>ou pelo poe.ninja</span></div>
-    ${desk?.ninja ? `<p class="muted small">Abre a página do seu personagem numa janela do Codex e traz tudo de lá: itens, árvore e gemas. Na primeira vez você acha o personagem; depois é só clicar em Atualizar.</p><p><button class="btn gold" id="me-ninja">${src?.ninja ? "Atualizar pelo poe.ninja" : "Achar meu personagem no poe.ninja"}</button></p><div class="or-sep"><span>ou cole o código</span></div>` : `<p class="muted small">Cole abaixo o <b>link da página do seu personagem no poe.ninja</b> (poe.ninja/poe2/builds/…/character/…): assim o Codex consegue atualizar sozinho depois. Também aceita o código do Path of Building. Ou use o favorito <a href="${bookmarklet("me")}" data-bookmarklet><b>É o meu personagem</b></a> (arraste pra barra de favoritos): na página do personagem, um clique e pronto.</p>`}
+    ${desk?.ninja ? `<p class="muted small">Abre a página do seu personagem aqui dentro e traz tudo de lá: itens, árvore e gemas. Na primeira vez você acha o personagem; depois o Codex já abre nele.</p><p><button class="btn gold" id="me-ninja">${src?.ninja ? "Atualizar pelo poe.ninja" : "Achar meu personagem no poe.ninja"}</button></p><div class="or-sep"><span>ou cole o código</span></div>` : `<p class="muted small">Cole abaixo o <b>link da página do seu personagem no poe.ninja</b> (poe.ninja/poe2/builds/…/character/…): assim o Codex consegue atualizar sozinho depois. Também aceita o código do Path of Building. Ou use o favorito <a href="${bookmarklet("me")}" data-bookmarklet><b>É o meu personagem</b></a> (arraste pra barra de favoritos): na página do personagem, um clique e pronto.</p>`}
     <textarea id="me-input" rows="3" placeholder="Código ou link do PoB do seu personagem"></textarea>
     <div class="row" style="margin-top:10px"><button class="btn gold" id="me-go">Importar código</button>${me ? '<button class="btn danger" id="me-del">Remover</button>' : ""}</div>
     <details class="acc-more"><summary>Direto da conta (pathofexile.com)</summary><p class="muted small">Hoje o site só entrega personagens do PoE1 por este caminho. Fica pronto pra quando a GGG liberar os do PoE2.</p><div id="acc-box" class="acc-box"><div class="muted"><span class="spinner"></span> verificando a sessão…</div></div></details>`);
@@ -2388,11 +2439,11 @@ async function openMe() {
     };
     if (a.account) accList(a.account);
   }).catch((e) => accBox && (accBox.innerHTML = `<div class="empty slim">${esc(e.message)}</div>`));
-  if ($("#me-ninja")) $("#me-ninja").onclick = () => desk.ninja(src?.ninja ? src.link : "");
+  if ($("#me-ninja")) $("#me-ninja").onclick = () => meByNinja(src?.ninja ? src.link : "");
   if ($("#me-refresh")) $("#me-refresh").onclick = (e) => refreshMe(e.currentTarget, true);
   $("#me-go").onclick = async () => {
     const typed = $("#me-input").value.trim();
-    if (desk?.ninja && /^https?:\/\/poe\.ninja\/\S+\/character\//i.test(typed)) return desk.ninja(typed.replace(/^http:/i, "https:"));
+    if (desk?.ninja && /^https?:\/\/poe\.ninja\/\S+\/character\//i.test(typed)) return meByNinja(typed.replace(/^http:/i, "https:"));
     try {
       state.me = await api("/api/me", { method: "POST", body: { input: $("#me-input").value } });
       hideModal();
@@ -2459,7 +2510,7 @@ function settingsPane(tab) {
   if (tab === "overlay") return '<div id="ov-pane"></div>';
   if (tab === "send" && desk) return `<h3>Mandar pro Codex</h3><p>Com dois favoritos no seu navegador, uma build do Maxroll, pobb.in ou poe.ninja vem pra cá com um clique.</p><p><a class="btn gold" href="http://127.0.0.1:${location.port}/#fav" target="_blank" rel="noopener">Abrir no navegador pra pegar os favoritos</a></p><p class="muted small">O Codex precisa estar aberto na hora de clicar no favorito.</p>`;
   if (tab === "send") return `<h3>Mandar pro Codex</h3><p>Arraste estes botões para a barra de favoritos do navegador:</p><p class="row"><a class="btn gold" href="${bookmarklet()}" data-bookmarklet>Mandar pro Codex</a><a class="btn" href="${bookmarklet("me")}" data-bookmarklet>É o meu personagem</a></p><p class="muted small"><b>É o meu personagem</b>: na página do seu personagem no poe.ninja (ou qualquer página com o PoB dele), clique e ele vira o seu personagem no Codex. Pra atualizar depois, é só abrir a página de novo e clicar.</p><p class="muted small">Na página de um guia ou personagem (Maxroll, pobb.in, poe.ninja…), clique no favorito: ele pega o link ou código do PoB que está na página (ou na área de transferência) e abre aqui já adicionando. Só lê o que já está aberto no seu navegador.</p>`;
-  if (tab === "engine") return `<h3>Motor de cálculo</h3><p class="muted small">É o Path of Building 2 rodando escondido: calcula DPS, defesas e quanto cada troca rende no diagnóstico e no caçador.</p><div class="row"><p class="grow" style="margin:0" id="engine-st"><span class="spinner"></span></p><button class="btn small" data-action="engine-install">Instalar / atualizar</button></div>`;
+  if (tab === "engine") return `<h3>Motor de cálculo</h3><p class="muted small">É o Path of Building 2 rodando escondido: calcula DPS, defesas e quanto cada troca rende no diagnóstico e no caçador.</p><div id="engine-st"><span class="spinner"></span></div><div class="row" style="margin-top:var(--s3)"><button class="btn gold" id="engine-go" data-action="engine-install">Procurar e atualizar</button></div><p class="muted small">São uns 1.300 arquivos do GitHub do Path of Building. Dá pra continuar usando o Codex enquanto baixa.</p>`;
   return `<h3>Trade e dados</h3>
     <div class="sess-box"><div class="row"><b>Sessão do site</b>${state.meta.hasSession ? '<span class="ok-chip">✓ configurada</span>' : '<span class="muted">não configurada</span>'}</div>
     <p class="muted small">Com o POESESSID da sua conta o Codex consegue o botão <b>Ir pro hideout</b> das ofertas (igual ao do site) e o trade recusa menos buscas. ${desk ? "Fica só neste PC, cifrado pelo Windows." : "Fica só neste PC, em <code>data/config.json</code>."}</p>
@@ -2545,9 +2596,8 @@ function openSettings(tab = state.settingsTab ?? "bg") {
   };
   if (tab === "engine") api("/api/engine").then((e) => {
     state.engine = e;
-    const el = $("#engine-st");
-    if (el) el.innerHTML = e.installed ? `Path of Building ${esc(e.version ?? "")} instalado${e.running ? " · rodando" : ""}.<span id="engine-new"></span>` : e.installing ? "Instalando…" : "Não instalado. Sem ele o diagnóstico usa só os números salvos no seu PoB.";
-    if (e.installed) checkVersions().then((v) => { const n = $("#engine-new"); if (n && v?.engine?.latest) n.innerHTML = v.engine.old ? ` <b class="gold-txt">Saiu a ${esc(v.engine.latest)}.</b>` : " É a versão mais nova."; });
+    paintEnginePane();
+    checkVersions().then((v) => { state.versions = v; paintEnginePane(); });
   }).catch(() => {});
 }
 let wpKey = null;
@@ -2937,16 +2987,18 @@ async function loadEconomy() {
   });
   return state.economy;
 }
-const toolCtx = { state, esc, api, alertBox: (...a) => { alertBox(...a); if (desk?.overlay) overlaySay(a[0]); }, exAmt, divAmt, askConfirm, askText, showModal, hideModal, loadEconomy, render: () => render(), phaseChanged: () => phaseChanged() };
+const toolCtx = { state, esc, api, alertBox: (...a) => { alertBox(...a); if (desk?.overlay) overlaySay(a[0]); }, exAmt, divAmt, askConfirm, askText, showModal, hideModal, loadEconomy, go: (g) => goTo(g), render: () => render(), phaseChanged: () => phaseChanged() };
 initCraft(toolCtx);
 initJuice(toolCtx);
 // na bandeja a janela não está à vista, mesmo que o sistema diga que o foco é dela
 let inView = true, burn = null;
 desk?.onSeen?.((on) => { inView = on; burn?.(on); });
+initNews({ desk, esc, showModal, hideModal, modalOpen: () => !$("#modal").classList.contains("hidden") || !!document.querySelector(".phc, .dialog-ov, .nj"), go: goTo });
 initExtras({ ...toolCtx, desk, slotPt, openSettings: (t) => openSettings(t) });
 bindExtras();
 
 if (desk) {
+  initNinja({ desk, esc });
   desk.onCharacter?.((input, from) => takeCharacter(input, from));
   desk.onOpen?.((hash) => openHash(hash));
   if (desk.overlay) initOverlay({ ...toolCtx, desk, cur, openView: (v) => { state.view = v; render(); } });
@@ -2999,7 +3051,9 @@ async function boot() {
   if (!state.season?.buildId && !state.builds.length) state.view = "season";
   if (me && me.level < 90) state.budget.maxLevel = String(me.level);
   await render();
-  checkVersions().then((v) => { if (v?.engine?.old && state.view === "season") render(); });
+  checkVersions().then((v) => { state.versions = v; if (v?.engine?.old && state.view === "season") render(); });
+  newsOnStart(!phase() && !me && !state.builds.length).catch(() => {});
+  api("/api/engine").then((e) => { state.engine = e; if (e.installing) installEngine(true); }).catch(() => {});
   // personagem vindo da conta: atualiza sozinho se a última leitura tem mais de 15 min
   if (me?.source?.account && Date.now() - Date.parse(me.source.fetchedAt ?? 0) > 15 * 60 * 1000) {
     api("/api/me/refresh", { method: "POST" }).then(async (m) => {
@@ -3031,6 +3085,7 @@ async function openHash(hash) {
 async function takeCharacter(input, from) {
   try {
     state.me = await api("/api/me", { method: "POST", body: { input, from } });
+    ninjaGot = true;
     hideModal();
     await afterMeChange();
     return { ok: true, text: `${state.me.ascendancy || state.me.className} nível ${state.me.level}` };
@@ -3072,29 +3127,49 @@ function ninjaSteps() {
 
 async function refreshMe(btn, fromModal = false) {
   const src = state.me?.source;
-  if (desk?.ninja && !src?.account && !src?.file) return desk.ninja(src?.link ?? "");
+  if (desk?.ninja && !src?.account && !src?.file) return meByNinja(src?.link ?? "");
   if (!src?.account && !src?.file && !src?.ninja) return askNinjaLink();
   if (src.ninja) return ninjaSteps();
-  const label = btn?.innerHTML;
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span>';
-  }
+  const watch = meWatch();
+  const j = job("me", { title: "Atualizando seu personagem", steps: ["Ler", "Calcular", "Comparar"] });
+  j.step(0, { text: src.file ? `Lendo ${src.file} do Path of Building…` : "Lendo da sua conta…" });
+  if (btn) btn.disabled = true;
   try {
-    state.me = src.account || src.ninja ? await api("/api/me/refresh", { method: "POST" }) : await api("/api/me");
+    state.me = src.account ? await api("/api/me/refresh", { method: "POST" }) : await api("/api/me");
     if (fromModal) hideModal();
-    alertBox(`Personagem atualizado: nível ${state.me.level}, ${state.me.nodes?.length ?? 0} pontos na árvore.`, "info", 3500);
-    await afterMeChange();
+    await meResult(j, await watch);
   } catch (err) {
-    if (src?.ninja && src.link) {
-      window.open(src.link, "_blank", "noopener");
-      alertBox("O poe.ninja não deixa o Codex ler sozinho. Abri sua página lá: clique no favorito “É o meu personagem” e ele chega atualizado aqui.", "info", 10000);
-    } else alertBox(err.message);
+    j.fail("Não deu pra atualizar", esc(err.message), { actions: [{ label: "Tentar de novo", run: () => refreshMe() }] });
   }
-  if (btn?.isConnected) {
-    btn.disabled = false;
-    btn.innerHTML = label;
-  }
+  if (btn?.isConnected) btn.disabled = false;
+}
+// Retrato de antes, tirado enquanto o novo chega: é ele que diz o que mudou
+const meWatch = () => (state.me ? api("/api/history").then((h) => ({ at: h.list.at(-1)?.at, name: h.name })).catch(() => null) : Promise.resolve(null));
+const pctTxt = (a, b) => { if (!a || b == null) return ""; const d = ((b - a) / a) * 100; return Math.abs(d) < 0.5 ? "igual" : `${d > 0 ? "+" : "−"}${Math.abs(d).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`; };
+async function meResult(j, before) {
+  j.step(1, { text: "Fazendo as contas no Path of Building…" });
+  const [h] = await Promise.all([api("/api/history").catch(() => null), afterMeChange()]);
+  j.step(2, { text: "Vendo o que mudou…" });
+  historyStale();
+  const [old, now] = h?.list?.length > 1 ? h.list.slice(-2) : [null, h?.list?.[0]];
+  const who = `${state.me.ascendancy || state.me.className} nível ${state.me.level}`;
+  if (!before || before.name !== h?.name) return j.done("Personagem no Codex", `${esc(who)}, ${state.me.nodes?.length ?? 0} pontos na árvore.`);
+  if (h.list.at(-1)?.at === before.at) return j.done("Personagem em dia", state.me.source?.ninja ? "Nada mudou desde a última leitura. Trocou algo há pouco? O poe.ninja só vê depois de uma leitura nova na página dele." : "Nada mudou desde a última leitura.");
+  const same = old.skill === now.skill && old.engine === now.engine;
+  const slots = (now.changed ?? []).map((x) => slotPt(x.slot));
+  const line = (l, v) => (v ? `<div><span>${l}</span><b class="${/^\+/.test(v) ? "ok-txt" : /^−/.test(v) ? "bad-txt" : ""}">${v}</b></div>` : "");
+  j.done("Personagem atualizado", `<div class="job-d">${line("Nível", old.level !== now.level ? `${old.level} → ${now.level}` : "")}${same ? line("Dano", pctTxt(old.dps, now.dps)) + line("Vida efetiva", pctTxt(old.ehp, now.ehp)) : ""}</div>${slots.length ? `<p>Trocou: ${esc(slots.slice(0, 5).join(", "))}${slots.length > 5 ? "…" : ""}.</p>` : ""}`, { ms: 15000, actions: [{ label: "Ver o que melhorar", run: async () => { state.view = "season"; await render(); $("#doctor")?.scrollIntoView({ block: "start" }); } }] });
+}
+let ninjaBefore = null, ninjaGot = false;
+function meByNinja(url) {
+  hideModal();
+  ninjaBefore = meWatch();
+  ninjaGot = false;
+  openNinjaPanel(url, async () => {
+    if (!ninjaGot) return;
+    const j = job("me", { title: "Atualizando seu personagem", steps: ["Ler", "Calcular", "Comparar"] });
+    await meResult(j, await ninjaBefore).catch((e) => j.fail("Não deu pra calcular", esc(e.message)));
+  });
 }
 
 // Voltou pro Codex (ex.: do jogo ou do PoB): relê o personagem sozinho se ele vem do arquivo do PoB ou da conta.

@@ -1,6 +1,8 @@
 // Começo guiado, evolução do personagem, filtro de loot e avisos de versão.
 import { inCampaign } from "./phase.js";
 import { later } from "./repaint.js";
+import { job } from "./jobs.js";
+import { openNews } from "./news.js";
 let c = null;
 export const initExtras = (x) => (c = x);
 const esc = (s) => c.esc(s);
@@ -104,23 +106,57 @@ export const versionsStale = () => { V = null; };
 export const engineNote = () => (V?.engine?.old && get("codexEngineSkip", "") !== V.engine.latest ? `<div class="note-box ver-note"><span><b>Saiu uma versão nova do motor de cálculo</b> (${esc(V.engine.have)} → ${esc(V.engine.latest)}). Costuma trazer correções de cálculo e itens novos.</span><button class="btn small gold" data-x="engine">Atualizar</button><button class="btn small ghost" data-x="engine-skip">Agora não</button></div>` : "");
 
 // ---------- versão nova do aplicativo ----------
-let U = null;
+// Baixa e se prepara por trás. A pessoa só vê o convite pra reiniciar, e o Codex volta sozinho já na versão nova.
+let U = null, upJob = null, asked = false;
 const mb = (n) => `${Math.round(n / 1048576)} MB`;
-const upBtn = () => U.state === "down" ? `<span class="muted">baixando ${U.new.size ? Math.min(100, Math.round((U.got / U.new.size) * 100)) : 0}%</span>` : U.state === "ready" ? '<button class="btn small gold" data-x="up-run">Fechar e instalar</button>' : `<button class="btn small gold" data-x="up-get">Baixar${U.new.size ? ` (${mb(U.new.size)})` : ""}</button>`;
-export const appUpdateHtml = () => !U?.on ? "" : U.new ? `<div class="note-box ver-note"><span><b>Versão ${esc(U.new.version)} disponível.</b> ${U.error ? esc(U.error) : "Seus dados continuam como estão."}</span>${upBtn()}</div>` : `<div class="row up-row"><span class="muted small grow">${U.error ? esc(U.error) : "Você está na versão mais nova."}</span><button class="btn small ghost" data-x="up-check">Procurar versão nova</button></div>`;
+const pctOf = () => (U.new?.size ? Math.min(100, (U.got / U.new.size) * 100) : null);
+const UP_STEPS = ["Baixar", "Preparar", "Reiniciar"];
+export function appUpdateHtml() {
+  if (!U?.on) return "";
+  const auto = `<label class="check-line"><input type="checkbox" data-app-pref="autoUpdate" ${U.auto === false ? "" : "checked"}> Baixar versões novas sozinho</label><p class="muted small">Fica pronta sem atrapalhar. Você reinicia quando quiser, ou ela entra na próxima vez que abrir o Codex.</p>`;
+  if (!U.new) return `<div class="row up-row"><span class="grow ${U.error ? "bad-txt" : "ok-txt"} small">${U.error ? esc(U.error) : "✓ Você está na versão mais nova."}</span><button class="btn small ghost" data-x="up-check">Procurar versão nova</button><button class="btn small ghost" data-x="news">O que mudou</button></div>${auto}`;
+  const p = pctOf();
+  const now = U.state === "down" ? `<div class="job-bar"><i style="width:${p ?? 5}%"></i></div><p class="muted small">Baixando: ${mb(U.got)} de ${mb(U.new.size)}</p>` : U.state === "prep" ? '<div class="job-bar wait"><i style="width:35%"></i></div><p class="muted small">Baixada e conferida. Preparando a troca…</p>' : U.state === "ready" ? '<div class="row"><button class="btn gold" data-x="up-run">Reiniciar e atualizar</button></div>' : `<div class="row"><button class="btn gold" data-x="up-get">Atualizar agora (${mb(U.new.size)})</button></div>`;
+  return `<div class="note-box"><b>Versão ${esc(U.new.version)} ${U.state === "ready" ? "pronta pra usar" : "disponível"}</b>${U.error ? `<p class="bad-txt small">${esc(U.error)}</p>` : ""}${now}</div>${auto}`;
+}
 function paintUpdate(x) {
-  U = x;
+  U = { ...U, ...x };
   const pane = document.getElementById("app-update");
   if (pane) pane.innerHTML = appUpdateHtml();
-  let bar = document.getElementById("up-bar");
-  if (!U.new || get("codexAppSkip", "") === U.new.version) return void bar?.remove();
-  if (!bar) { bar = document.createElement("div"); bar.id = "up-bar"; bar.setAttribute("role", "status"); document.body.append(bar); }
-  bar.innerHTML = `<div class="panel"><b>Codex ${esc(U.new.version)} saiu</b><p>${U.error ? esc(U.error) : U.state === "ready" ? "Baixado e conferido. O Codex fecha e o instalador abre." : "Você está na " + esc(U.have) + "."}</p><div class="row">${upBtn()}<button class="btn small ghost" data-x="up-skip">Agora não</button></div></div>`;
+  if (!U.new) return;
+  const skip = get("codexAppSkip", "") === U.new.version;
+  if (U.state === "ready") {
+    if (skip && !asked) return;
+    upJob?.close();
+    upJob = job("app", { title: "" });
+    return upJob.ask(`Codex ${U.new.version} pronto`, "Reiniciar leva alguns segundos e nada se perde. Se preferir, ele entra sozinho na próxima vez que você abrir.", { actions: [{ label: "Reiniciar agora", run: runUpdate }, { label: "Depois", run: () => put("codexAppSkip", U.new.version) }] });
+  }
+  if (!asked && !U.error && U.auto !== false) return; // baixando por conta própria: sem incomodar
+  if (U.state === "idle") {
+    if (skip && !asked) return;
+    upJob?.close();
+    upJob = job("app", { title: "" });
+    if (U.error) return asked ? upJob.fail("Não deu pra atualizar", esc(U.error), { actions: [{ label: "Tentar de novo", run: getUpdate }] }) : upJob.close();
+    return upJob.ask(`Saiu o Codex ${U.new.version}`, `Você está na ${esc(U.have)}. São ${mb(U.new.size)}.`, { actions: [{ label: "Atualizar", run: getUpdate }, { label: "Agora não", run: () => put("codexAppSkip", U.new.version) }] });
+  }
+  if (upJob?.state !== "run") { upJob?.close(); upJob = job("app", { title: `Atualizando pro Codex ${U.new.version}`, steps: UP_STEPS }); }
+  if (U.state === "down") upJob.step(0, { pct: pctOf(), text: `${mb(U.got)} de ${mb(U.new.size)}` });
+  else upJob.step(1, { text: "Conferida. Preparando a troca…" });
+}
+function getUpdate() { asked = true; c.desk.update.get(); }
+async function runUpdate() {
+  document.body.insertAdjacentHTML("beforeend", `<div class="up-bye" role="alert"><div><span class="spinner"></span><h2>Atualizando pro Codex ${esc(U.new.version)}</h2><p>O Codex vai fechar e abrir sozinho em alguns segundos.</p></div></div>`);
+  await new Promise((r) => setTimeout(r, 700)); // dá tempo de ler
+  const ok = await c.desk.update.run().catch(() => false);
+  if (ok) return;
+  document.querySelector(".up-bye")?.remove();
+  upJob = job("app", { title: "" });
+  upJob.fail("Não deu pra trocar a versão", "Feche o Codex e abra de novo: ele tenta outra vez.");
 }
 
 export function bindExtras() {
   c.desk?.update?.onState(paintUpdate);
-  c.desk?.update?.state().then((x) => (U = x));
+  Promise.all([c.desk?.update?.state(), c.desk?.info?.()]).then(([x, i]) => { if (x) paintUpdate({ ...x, auto: i.prefs.autoUpdate }); });
   document.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-x],[data-fl]");
     if (!t || t.disabled) return;
@@ -131,10 +167,10 @@ export function bindExtras() {
     else if (x === "filter") { c.state.view = "tools"; c.state.toolTab = "filter"; c.render(); scrollTo({ top: 0 }); }
     else if (x === "engine") c.openSettings("engine");
     else if (x === "engine-skip") { put("codexEngineSkip", V.engine.latest); t.closest(".ver-note").remove(); }
-    else if (x === "up-get") c.desk.update.get();
-    else if (x === "up-run") { await c.desk.update.run(); }
+    else if (x === "up-get") getUpdate();
+    else if (x === "up-run") runUpdate();
+    else if (x === "news") openNews();
     else if (x === "up-check") { t.disabled = true; paintUpdate(await c.desk.update.check()); }
-    else if (x === "up-skip") { put("codexAppSkip", U.new.version); document.getElementById("up-bar")?.remove(); }
     else if (t.dataset.fl === "save") {
       F.busy = "save"; c.render();
       try { F.saved = await c.api("/api/filter/save", { method: "POST", body: { ...o, league: c.state.league } }); F.info = F.saved.info; F.err = null; } catch (err) { F.err = err.message; F.saved = null; }

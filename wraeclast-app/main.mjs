@@ -3,10 +3,11 @@ import { app, BrowserWindow, Menu, Tray, net, clipboard, dialog, ipcMain, safeSt
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { setPriority } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bringData, findOldData } from "./migrate.mjs";
-import { openNinja } from "./poeninja.mjs";
+import { actNinja, closeNinja, openNinja, placeNinja } from "./poeninja.mjs";
 import { setupOverlay } from "./overlay.mjs";
 import { ownCopy } from "./frente.mjs";
 import { setupUpdate } from "./update.mjs";
@@ -36,7 +37,7 @@ const readJson = (f, d) => {
   }
 };
 mkdirSync(HOME, { recursive: true });
-const prefs = { clipboard: true, onTop: false, tray: true, trayTold: false, askedImport: false, ...readJson(FILES.prefs, {}) };
+const prefs = { clipboard: true, onTop: false, tray: true, trayTold: false, askedImport: false, autoUpdate: true, seen: "", ...readJson(FILES.prefs, {}) };
 const savePrefs = () => writeFileSync(FILES.prefs, JSON.stringify(prefs, null, 2));
 const log = (t) => {
   try {
@@ -80,7 +81,7 @@ async function startServer() {
     ...process.env,
     PORT: String(port),
     CODEX_SESSION: await readSession(),
-    ...(home ? { CODEX_HOME: HOME, FORJA_DATA: join(HOME, "forja") } : {}),
+    ...(home ? { CODEX_HOME: HOME, CODEX_ENGINE_HOME: join(HOME, "motor"), FORJA_DATA: join(HOME, "forja") } : {}),
   };
   delete env.CODEX_DATA;
   return new Promise((resolve, reject) => {
@@ -164,6 +165,8 @@ function createWindow() {
     e.preventDefault();
     outside(url);
   });
+  // a tela recarregou: o painel dela sumiu, a página do poe.ninja vai junto
+  win.webContents.on("did-start-navigation", (d) => { if (d.isMainFrame && !d.isSameDocument) closeNinja(); });
   win.webContents.on("render-process-gone", (e, d) => {
     log(`tela caiu: ${d.reason}`);
     if (!quitting && d.reason !== "clean-exit") win?.reload();
@@ -228,10 +231,11 @@ const handle = (name, fn) => ipcMain.handle(name, (e, ...a) => {
 });
 handle("info", () => ({ version: app.getVersion(), home: HOME, prefs }));
 handle("pref", (k, v) => {
-  if (!["clipboard", "onTop", "tray"].includes(k)) return prefs;
+  if (!["clipboard", "onTop", "tray", "autoUpdate"].includes(k)) return prefs;
   prefs[k] = !!v;
   savePrefs();
   if (k === "onTop") win?.setAlwaysOnTop(prefs.onTop);
+  if (k === "autoUpdate" && prefs.autoUpdate) lookForUpdate();
   return prefs;
 });
 handle("open-home", () => shell.openPath(HOME));
@@ -240,17 +244,32 @@ handle("import", async () => {
   return r.canceled ? null : importFrom(r.filePaths[0]);
 });
 // ---------- versão nova do aplicativo ----------
-const update = setupUpdate({ repo: process.env.CODEX_REPO || readJson(join(HERE, "package.json"), {}).codexRepo, api: process.env.CODEX_REPO_API || undefined, have: app.getVersion(), dir: join(app.getPath("temp"), "wraeclast-codex"), fetcher: (u, o) => net.fetch(u, o), log });
+const WIN = process.platform === "win32";
+const { CODEX_HAVE, CODEX_REPO_API, ...cleanEnv } = process.env; // só dos testes: a versão reaberta não herda
+const setup = (f, args) => { const p = spawn(f, ["/S", ...args], { env: cleanEnv, detached: true, stdio: "ignore", cwd: app.getPath("temp"), windowsHide: true }); p.unref(); return p; };
+// extrai a versão nova ao lado da atual, em prioridade baixa pra não pesar no jogo
+const prepare = (f) => !WIN || !PACKED ? Promise.resolve() : new Promise((ok, no) => {
+  const p = setup(f, ["/PREPARAR"]);
+  const late = setTimeout(() => no(new Error("demorou demais")), 15 * 60000);
+  try { setPriority(p.pid, 10); } catch {}
+  p.once("error", (e) => { clearTimeout(late); no(e); });
+  p.once("exit", (code) => { clearTimeout(late); code ? no(new Error(`código ${code}`)) : ok(); });
+});
+const update = setupUpdate({ repo: process.env.CODEX_REPO || readJson(join(HERE, "package.json"), {}).codexRepo, api: process.env.CODEX_REPO_API || undefined, have: process.env.CODEX_HAVE || app.getVersion(), dir: join(HOME, "atualizacao"), fetcher: (u, o) => net.fetch(u, o), log, prepare });
+const tell = (x) => win?.webContents.send("update", x);
+const getUpdate = () => update.download(tell);
+const swap = (f) => { setup(f, ["/TROCAR", "/REABRIR"]); quitting = true; setTimeout(() => app.quit(), 300); return true; };
+async function lookForUpdate() {
+  const x = await update.check();
+  if (!x.new) return;
+  tell(x);
+  if (prefs.autoUpdate) getUpdate();
+}
 handle("update-state", () => update.state());
 handle("update-check", () => update.check());
-handle("update-get", () => update.download((x) => win?.webContents.send("update", x)));
-handle("update-run", () => {
-  const f = update.file();
-  if (!f || process.platform !== "win32") return false;
-  spawn(f, [], { detached: true, stdio: "ignore" }).unref();
-  setTimeout(() => app.quit(), 400);
-  return true;
-});
+handle("update-get", getUpdate);
+handle("update-run", () => { const f = update.file(); return f && WIN ? swap(f) : false; });
+handle("news-seen", (v) => { prefs.seen = String(v ?? "").slice(0, 20); savePrefs(); });
 // personagem lido na janela do poe.ninja: quem importa é a tela, que devolve se deu certo
 let turn = 0;
 const waiting = new Map();
@@ -262,7 +281,10 @@ const deliver = (input, from) => new Promise((ok) => {
   win.webContents.send("character", { id, input, from });
 });
 handle("character-done", (id, r) => waiting.get(id)?.({ ok: !!r?.ok, text: String(r?.text ?? "").slice(0, 300) }));
-handle("ninja", (url) => openNinja({ parent: win, url: String(url ?? ""), icon: join(HERE, "assets", "icon.ico"), deliver, log }));
+handle("ninja-open", (url, box) => win && openNinja({ win, url: String(url ?? ""), box, deliver, send: (x) => win?.webContents.send("ninja", x), log }));
+handle("ninja-place", (box) => placeNinja(box));
+handle("ninja-act", (a) => actNinja(String(a)));
+handle("ninja-close", () => closeNinja());
 // favorito clicado no navegador: quem abre é o aplicativo, não outra cópia do Codex no navegador
 function openFromBrowser(hash) {
   if (!win || !/^#(me|add)=/.test(hash)) return;
@@ -362,6 +384,9 @@ else {
   ]));
   app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(["clipboard-read", "clipboard-sanitized-write", "fullscreen"].includes(perm) && ours(d.requestingUrl ?? wc.getURL())));
+    // ficou uma versão pronta da última vez: troca agora e abre já atualizado
+    const next = WIN && PACKED ? await update.pending().catch(() => null) : null;
+    if (next) { log("trocando pela versão nova"); return swap(next); }
     createWindow();
     try {
       await startServer();
@@ -372,7 +397,8 @@ else {
     createTray();
     overlay.start();
     offerImport();
-    setTimeout(() => update.check().then((x) => x.new && win?.webContents.send("update", x)), 5000);
+    setTimeout(lookForUpdate, 5000);
+    setInterval(lookForUpdate, 4 * 3600000).unref?.();
   });
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", () => {

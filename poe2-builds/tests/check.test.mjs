@@ -129,7 +129,7 @@ test("preço: filtros do tablet e da arma, isca fora da conta", async () => {
   assert.ok(on.includes("edps") && d.rows.some((r) => /Melee Skills/.test(r.label) && r.on));
   const e = estimate([1, 90, 100, 100, 110, 112, 120, 125].map((ex) => ({ ex })), { exact: true, total: 40 });
   assert.equal(e.bait, 1);
-  assert.ok(e.value >= 100 && e.value <= 112 && e.trust === "alta");
+  assert.ok(e.value === 90 && e.high === 112 && e.trust === "alta", JSON.stringify(e));
 });
 test("tablet copiado com Alt: todos os mods são reconhecidos na conferência", async () => {
   globalThis.addEventListener ??= () => {};
@@ -212,4 +212,22 @@ test("mod repetido entra somado no preço, como o jogo mostra", async () => {
   assert.equal(b["+34 to maximum Life"], 34);
   assert.equal(sumText("Adds 10 to 20 Fire Damage", "Adds 3 to 5 Fire Damage"), "Adds 13 to 25 Fire Damage");
   assert.equal(sumText("1% increased Damage per 10 Strength", "2% increased Damage per 10 Strength"), "3% increased Damage per 10 Strength");
+});
+test("preço: quem pede caro não puxa a conta; barato parado é o teto", async () => {
+  const { estimate, against } = await import("../lib/pricecheck.mjs");
+  const now = Date.parse("2026-12-26T12:00:00Z"), at = (h) => new Date(now - h * 3600000).toISOString();
+  const L = (ex, h, instant = true) => ({ ex, instant, indexed: at(h) });
+  // caso real: 1, 1, 3, 3, 5, 5 e depois só sonhador
+  const e = estimate([L(1, 96), L(1, 24), L(3, 96), L(3, 0.05), L(5, 24), L(5, 48), L(67, 30), L(150, 30), L(200, 90), L(375, 90)], { exact: true, total: 25, now });
+  assert.ok(e.value === 1 && e.bait === 0 && e.stuck?.ex === 1 && e.top === 375, JSON.stringify(e));
+  // barato que acabou de entrar vai sair logo; barato que depende de resposta é isca
+  const f = estimate([L(2, 0.5), L(50, 40), L(55, 10), L(60, 10)], { exact: true, now });
+  assert.ok(f.value === 50 && f.fresh === 1 && f.trust === "alta", JSON.stringify(f));
+  assert.equal(estimate([L(2, 50, false), L(50, 4), L(55, 4)], { exact: true, now }).bait, 1);
+  assert.equal(estimate([L(20, 1)], { exact: true, now }).trust, "baixa");
+  assert.notEqual(estimate([L(20, 1), L(21, 1), L(22, 1)], { exact: false, now }).trust, "alta");
+  const rows = [{ on: true, id: "a", label: "+100 to maximum Life", value: 100 }, { on: true, id: "b", label: "20% increased Rarity of Items found", value: 20 }];
+  assert.equal(against(rows, ["+130 to maximum Life", "22% increased Rarity of Items found"]).tag, "better");
+  assert.equal(against(rows, ["+100 to maximum Life"]).tag, "less");
+  assert.equal(against(rows, ["+98 to maximum Life", "20% increased Rarity of Items found"]).tag, "same");
 });

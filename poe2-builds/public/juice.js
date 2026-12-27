@@ -4,21 +4,22 @@ import { STRATS, REWARD_PT, DANGER, WAY_PT, CHECKED } from "./juice-data.js";
 import { initTemple, templeHtml, templeCheck, templeOverlay, TEMPLE_ACT } from "./temple-ui.js";
 import { initGenesis, loadGenesis, genesisHtml, genesisPick, genesisOverlay, nodeInfoG, GENESIS_ACT } from "./genesis.js";
 import { money, priceNote } from "./craft.js";
+import { initStart, startHtml, metaHtml, metaBox, tierHtml } from "./start.js";
 
 const KEY = "codexJuice";
 let ctx = null;
 let G = null;
 let loading = null;
-const S = { tab: "strat", strat: "expedicao", active: null, tree: null, sel: null, paste: "", rules: {}, temple: { cells: {}, tool: "garrison", bonus: { arteries: false, relays: false, types: false, t4: false } }, session: null, farm: null, form: null, dropQ: "" };
+const S = { tab: "start", strat: "expedicao", active: null, tree: null, sel: null, paste: "", rules: {}, temple: { cells: {}, tool: "garrison", bonus: { arteries: false, relays: false, types: false, t4: false } }, session: null, farm: null, form: null, dropQ: "" };
 const esc = (s) => ctx.esc(s);
 const eco = () => ctx.state.economy;
 const priceOf = (n) => eco()?.items?.[n]?.ex ?? null;
 const n1 = (v, d = 1) => (Math.round(v * 10 ** d) / 10 ** d).toLocaleString("pt-BR");
 const save = () => {
   try {
-    const { tab, strat, active, rules, session, genesis } = S;
+    const { tab, strat, active, rules, session, genesis, marks, stage, metaSort, unit } = S;
     const { options, busy, prog, ...temple } = S.temple; // as plantas geradas não precisam ir pro disco
-    localStorage.setItem(KEY, JSON.stringify({ tab, strat, active, rules, temple, session, genesis }));
+    localStorage.setItem(KEY, JSON.stringify({ tab, strat, active, rules, temple, session, genesis, marks, stage, metaSort, unit }));
   } catch {}
 };
 const pic = (name, cls = "") => {
@@ -113,7 +114,7 @@ const nodeInfo = (id, s) => {
 };
 
 // ---------- telas ----------
-const TABS = [["strat", "Estratégias"], ["tree", "Árvore do Atlas"], ["check", "Conferir mapa"], ["temple", "Templo"], ["genesis", "Genesis Tree"], ["farm", "Meu farm"]];
+const TABS = [["start", "Começo"], ["meta", "Meta"], ["strat", "Estratégias"], ["tree", "Árvore do Atlas"], ["check", "Conferir mapa"], ["temple", "Templo"], ["genesis", "Genesis Tree"], ["farm", "Meu farm"]];
 const tabsHtml = () => `<div class="tabs tool-tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" aria-selected="${S.tab === k}" class="tab ${S.tab === k ? "active" : ""}" data-jc="tab" data-v="${k}">${l}${k === "farm" && S.session ? '<i class="dot-live" title="Sessão aberta"></i>' : ""}</button>`).join("")}</div>`;
 const measured = (id) => {
   const l = (S.farm ?? []).filter((x) => x.strategy === id);
@@ -126,21 +127,23 @@ function stratHtml() {
   const drops = s.drops.map((d) => ({ d, ex: priceOf(d), ch: eco()?.items?.[d]?.change })).sort((a, b) => (b.ex ?? 0) - (a.ex ?? 0));
   const top = Math.max(...drops.map((x) => x.ex ?? 0), 1);
   const wants = s.way?.want ?? [];
-  return `${tabsHtml()}<div class="st-grid"><nav class="st-list" aria-label="Estratégias">${STRATS.map((x) => {
+  return `${tabsHtml()}<div class="st-grid"><nav class="st-list" aria-label="Estratégias">${[...STRATS].sort((a, b) => a.meta.tier.replace("S", "0").localeCompare(b.meta.tier.replace("S", "0"))).map((x) => {
     const mm = measured(x.id);
-    return `<button class="st-card ${x.id === s.id ? "on" : ""}" data-jc="strat" data-v="${x.id}" aria-current="${x.id === s.id}">${pic(x.icon)}<span><b>${esc(x.name)}</b><small>Investimento ${x.invest}${S.active === x.id ? ' · <em>em uso</em>' : ""}${mm?.perHour != null ? ` · seu: ${n1(mm.perHour)} ex/h` : ""}</small></span></button>`;
+    return `<button class="st-card ${x.id === s.id ? "on" : ""}" data-jc="strat" data-v="${x.id}" aria-current="${x.id === s.id}">${pic(x.icon)}<span><b>${esc(x.name)}</b><small>${tierHtml(x.meta.tier)} Investimento ${x.invest}${S.active === x.id ? ' · <em>em uso</em>' : ""}${mm?.perHour != null ? ` · seu: ${n1(mm.perHour)} ex/h` : ""}</small></span></button>`;
   }).join("")}</nav>
   <article class="st-main">
     <header class="stage panel st-head"><div class="st-title">${pic(s.icon, "xl")}<div><h2>${esc(s.name)}</h2><p>${esc(s.pitch)}</p></div></div>
       <dl class="st-facts"><div><dt>Investimento</dt><dd>${esc(s.invest)}</dd></div><div><dt>Build</dt><dd>${esc(s.build)}</dd></div><div><dt>Quando</dt><dd>${esc(s.when)}</dd></div>${r ? `<div><dt>Pontos no atlas</dt><dd>${r.points} de ${r.total}</dd></div>` : ""}</dl>
       <div class="row"><button class="btn ${S.active === s.id ? "ghost" : "gold"}" data-jc="use">${S.active === s.id ? "✓ Em uso" : "Usar esta estratégia"}</button><button class="btn ghost" data-jc="session" data-v="${s.id}">Começar a medir o farm</button>${s.tree === "Breach" ? '<button class="btn ghost" data-jc="tab" data-v="genesis">Planejar a Genesis Tree</button>' : s.tree === "Incursion" ? '<button class="btn ghost" data-jc="tab" data-v="temple">Gerar um templo</button>' : ""}</div></header>
+    ${metaBox(s)}
     <section class="stage panel"><div class="section-title">Por que dá dinheiro</div><p class="lead">${esc(s.pays)}</p>
       <div class="drops">${drops.map((x) => `<div class="dp">${pic(x.d)}<span>${esc(x.d)}</span><i class="d-bar"><u style="width:${x.ex ? Math.max(2, (Math.log10(1 + x.ex) / Math.log10(1 + top)) * 100) : 0}%"></u></i><b>${money(x.ex, { small: true })}</b><small class="${x.ch > 0 ? "ok-txt" : x.ch < 0 ? "bad-txt" : ""}" title="Variação em 7 dias">${x.ch ? `${x.ch > 0 ? "▲" : "▼"} ${Math.abs(x.ch) > 999 ? ">999" : Math.abs(x.ch)}%` : ""}</small></div>`).join("")}</div>
       <p class="muted small">Preço de mercado de cada item; não é a chance de cair, que o jogo não publica. ${priceNote()}</p></section>
-    <section class="stage panel"><div class="section-title">Passo a passo no mapa</div><ol class="how">${s.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></section>
+    <section class="stage panel"><div class="section-title">Passo a passo</div><ol class="how">${s.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></section>
     ${s.nodes.length ? `<section class="stage panel"><div class="sec-h"><div class="section-title">Árvore do Atlas</div><button class="btn small ghost" data-jc="gotree" data-v="${s.tree}">Ver em tela cheia</button></div><div class="tree-2"><div class="tree-box">${treeSvg(s.tree, s)}</div><ol class="node-ol">${s.nodes.map(([n, w]) => { const id = Object.entries(G.nodes).find(([, x]) => x.n === n && x.t === s.tree)[0]; return `<li data-node-ref="${id}"><div><b>${esc(n)}</b><p>${esc(w)}</p></div><small>${r.at[id] ?? "?"} pts</small></li>`; }).join("")}${s.skip.map(([n, w]) => `<li class="skip"><div><b>${esc(n)}</b><p>${esc(w)}</p></div><small>cuidado</small></li>`).join("")}</ol></div><p class="muted small">“pts” é quantos pontos você já terá gasto ao chegar no nó, seguindo a ordem pelo caminho mais curto.</p></section>` : ""}
     ${s.way || s.tablets.length ? `<section class="stage panel"><div class="section-title">Tablets e waystone</div><div class="tw"><div><h4>Tablets</h4><p>${esc(s.tabletNote)}</p>${s.tablets.map(([id, w]) => { const t = G.tablets.find((x) => x.id === id); return `<div class="tab-mod w${w}"><i title="${{ 3: "prioridade", 2: "bom", 1: "se vier" }[w]}">${{ 3: "prioridade", 2: "bom", 1: "se vier" }[w]}</i><span>${esc(t.t)}</span></div>`; }).join("")}</div>
       ${s.way ? `<div><h4>Waystone</h4><p><b>${esc(s.way.tier)}.</b> ${esc(s.way.note)}</p>${wants.map((w) => `<div class="tab-mod w3"><i>procure</i><span>${esc(REWARD_PT[w])}</span></div>`).join("")}${(s.way.des ?? []).map((d) => `<div class="tab-mod w2"><i>desecrado</i><span>${esc(WAY_PT[d])}</span></div>`).join("")}<div class="slots3"><b>Quantos tablets cabem?</b><span>0 a 2 mods na waystone: 1</span><span>3 a 5 mods: 2</span><span>6 ou mais: 3</span></div></div>` : ""}</div></section>` : ""}
+    ${(s.more ?? []).map((b) => `<section class="stage panel"><div class="section-title">${esc(b.t)}</div><dl class="more">${b.rows.map(([a, d]) => `<div><dt>${esc(a)}</dt><dd>${esc(d)}</dd></div>`).join("")}</dl></section>`).join("")}
     <section class="stage panel"><div class="section-title">Erros que custam caro</div><ul class="errs">${s.errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>
     ${m ? `<section class="stage panel"><div class="section-title">O que você já mediu</div>${statRow(m)}</section>` : ""}
     <div class="srcs"><b>Fontes</b> conferidas em ${CHECKED}: efeitos dos nós e mods no client ${esc(G.version)}; estratégia em ${s.src.map(([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join(" · ")}. É opinião de quem joga, não garantia de lucro: meça na aba Meu farm.</div>
@@ -260,24 +263,30 @@ const signed = (v) => (v == null ? "—" : `${v < 0 ? "−" : ""}${money(Math.ab
 const statRow = (m) => `<div class="stats4"><div><small>Lucro por hora</small><b class="${m.perHour < 0 ? "bad-txt" : ""}">${signed(m.perHour)}</b></div><div><small>Lucro por mapa</small><b class="${m.perMap < 0 ? "bad-txt" : ""}">${signed(m.perMap)}</b></div><div><small>Mapas medidos</small><b>${n1(m.maps, 0)}</b></div><div><small>Lucro total</small><b class="${m.net < 0 ? "bad-txt" : ""}">${signed(m.net)}</b></div></div>`;
 const elapsed = () => (S.session ? Math.floor((Date.now() - S.session.start) / 1000) : 0);
 const clock = (s) => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-const newForm = (o = {}) => ({ strategy: S.active ?? S.strat, maps: "", minutes: "", costEx: "", drops: [], note: "", ...o });
+const newForm = (o = {}) => ({ strategy: S.active ?? S.strat, maps: "", minutes: "", deaths: "", tier: S.lastTier ?? "", costEx: "", other: "", drops: [], note: "", ...o });
+// gasto e outros ganhos podem ser digitados em Divine; no disco fica sempre em Exalted
+const OTHER = "Outros itens";
+const unitEx = () => (S.unit === "div" ? priceOf("Divine Orb") || 1 : 1);
+const shown = (ex) => (ex === "" || ex == null ? "" : Math.round((Number(ex) / unitEx()) * 100) / 100);
 function farmHtml() {
   const list = S.farm ?? [];
   const F = (S.form ??= newForm());
   const by = STRATS.map((s) => ({ s, m: measured(s.id) })).filter((x) => x.m).sort((a, b) => (b.m.perHour ?? -1e9) - (a.m.perHour ?? -1e9));
   const best = Math.max(...by.map((x) => x.m.perHour ?? 0), 1);
-  const sum = F.drops.reduce((t, d) => t + d.qty * (d.ex ?? 0), 0);
-  return `${tabsHtml()}<div class="view-head"><div class="vh-text"><div class="vh-kicker">Meu farm</div><h3 class="vh-title">Qual estratégia rende mais pra você?</h3><div class="vh-sub">Guia nenhum sabe a sua velocidade. Meça umas 10 rodadas de cada e compare com números seus.</div></div></div>
-    ${S.session ? `<section class="stage panel sess"><div><small>Medindo ${esc(strat(S.session.strategy).name)}</small><b id="jc-clock">${clock(elapsed())}</b></div><div><small>Mapas</small><div class="count"><button class="btn icon" data-jc="map" data-v="-1" aria-label="Tirar um mapa">−</button><b>${S.session.maps}</b><button class="btn gold" data-jc="map" data-v="1">+1 mapa</button></div></div><div class="row"><button class="btn gold" data-jc="stop">Terminar e lançar o que caiu</button><button class="btn ghost" data-jc="drop">Descartar</button></div></section>` : ""}
+  const sum = F.drops.reduce((t, d) => t + d.qty * (d.ex ?? 0), 0) + (Number(F.other) || 0);
+  const u = S.unit === "div" ? "div" : "ex";
+  return `${tabsHtml()}<div class="view-head"><div class="vh-text"><div class="vh-kicker">Meu farm</div><h3 class="vh-title">Qual estratégia rende mais pra você?</h3><div class="vh-sub">Guia nenhum sabe a sua velocidade. Meça pelo menos 10 mapas de cada e compare com o relato de quem publicou.</div></div></div>
+    ${S.session ? `<section class="stage panel sess"><div><small>Medindo ${esc(strat(S.session.strategy).name)}</small><b id="jc-clock">${clock(elapsed())}</b></div><div><small>Mapas</small><div class="count"><button class="btn icon" data-jc="map" data-v="-1" aria-label="Tirar um mapa">−</button><b>${S.session.maps}</b><button class="btn gold" data-jc="map" data-v="1">+1 mapa</button></div></div><div><small>Mortes</small><div class="count"><button class="btn icon" data-jc="death" data-v="-1" aria-label="Tirar uma morte">−</button><b>${S.session.deaths ?? 0}</b><button class="btn" data-jc="death" data-v="1">+1 morte</button></div></div><div class="row"><button class="btn gold" data-jc="stop">Terminar e lançar o que caiu</button><button class="btn ghost" data-jc="drop">Descartar</button></div></section>` : ""}
     <div class="fm-grid"><section class="stage panel"><div class="section-title">${F.id ? "Editar sessão" : "Lançar uma sessão"}</div>
       <label class="field">Estratégia<select data-jcf="strategy" style="width:100%">${STRATS.map((s) => `<option value="${s.id}" ${s.id === F.strategy ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
-      <div class="tf"><label class="field">Mapas<input type="number" min="0" value="${F.maps}" data-jcf="maps" style="width:100px"></label><label class="field">Minutos<input type="number" min="0" value="${F.minutes}" data-jcf="minutes" style="width:110px"></label><label class="field">Gasto total (ex)<input type="number" min="0" value="${F.costEx}" data-jcf="costEx" style="width:130px"></label></div>
+      <div class="tf tf4"><label class="field">Mapas<input type="number" min="0" value="${F.maps}" data-jcf="maps"></label><label class="field">Minutos<input type="number" min="0" value="${F.minutes}" data-jcf="minutes"></label><label class="field">Mortes<input type="number" min="0" value="${F.deaths}" data-jcf="deaths"></label><label class="field">Tier<input type="number" min="0" max="16" value="${F.tier}" data-jcf="tier"></label></div>
+      <div class="tf3"><label class="field">Gasto total<input type="number" min="0" step="any" value="${shown(F.costEx)}" data-jcf="costEx"></label><label class="field" title="Tudo que você vendeu ou vai vender e não quer lançar um por um">Outros ganhos<input type="number" min="0" step="any" value="${shown(F.other)}" data-jcf="other"></label><div class="field"><span>Em</span><div class="seg" role="group" aria-label="Moeda dos valores">${[["ex", "Ex"], ["div", "Div"]].map(([k, l]) => `<button type="button" class="${u === k ? "on" : ""}" aria-pressed="${u === k}" data-jc="unit" data-v="${k}">${l}</button>`).join("")}</div></div></div>
       <div class="slot-h"><b>O que caiu</b><span>soma ${money(sum, { small: true })}</span></div>
       <div class="chips">${strat(F.strategy).drops.filter((d) => !F.drops.some((x) => x.name === d)).slice(0, 7).map((d) => `<button class="chip" data-jc="add" data-v="${esc(d)}">${pic(d)} ${esc(d)}</button>`).join("")}</div>
       <div class="dsearch"><input type="search" placeholder="Outro item da economia" value="${esc(S.dropQ)}" data-jci="dropQ" aria-label="Procurar item"><div id="jc-sug">${sugHtml()}</div></div>
       <div class="dlist">${F.drops.map((d, i) => `<div class="dl">${pic(d.name)}<span>${esc(d.name)}</span><input type="number" min="0" value="${d.qty}" data-jcq="${i}" style="width:86px" aria-label="Quantidade de ${esc(d.name)}"><b>${money(d.qty * (d.ex ?? 0), { small: true })}</b><button class="x" data-jc="rmdrop" data-v="${i}" aria-label="Tirar">✕</button></div>`).join("") || '<p class="muted small">Clique nos itens acima ou procure. O preço de hoje fica gravado junto.</p>'}</div>
       <div class="row"><button class="btn gold grow" data-jc="savefarm" ${F.maps > 0 ? "" : "disabled"}>${F.id ? "Salvar mudança" : "Guardar sessão"}</button>${F.id || F.drops.length ? '<button class="btn ghost" data-jc="reset">Limpar</button>' : ""}</div>${!S.session && !F.id ? `<button class="btn ghost wide-btn" style="margin-top:12px" data-jc="session" data-v="${F.strategy}">Ou começar agora, com cronômetro</button>` : ""}</section>
-    <div><section class="stage panel"><div class="section-title">Comparação</div>${by.length ? `<div class="cmp">${by.map((x) => `<div class="cmp-r"><div class="cmp-n">${pic(x.s.icon)}<span><b>${esc(x.s.name)}</b><small>${n1(x.m.maps, 0)} mapas · ${signed(x.m.perMap)} por mapa${x.m.maps < 10 ? ' · <em>amostra pequena</em>' : ""}</small></span></div><i><u class="${x.m.maps < 10 ? "weak" : ""}" style="width:${Math.max(0, ((x.m.perHour ?? 0) / best) * 100)}%"></u></i><b>${x.m.perHour == null ? '<span class="muted small">sem tempo</span>' : `${signed(x.m.perHour)}<small>/h</small>`}</b></div>`).join("")}</div>` : '<div class="empty slim">Sua primeira sessão aparece aqui.</div>'}</section>
+    <div><section class="stage panel"><div class="section-title">Comparação</div>${by.length ? `<div class="cmp">${by.map((x) => `<div class="cmp-r"><div class="cmp-n">${pic(x.s.icon)}<span><b>${esc(x.s.name)}</b><small>${n1(x.m.maps, 0)} mapas · ${signed(x.m.perMap)} por mapa${x.m.maps < 10 ? ' · <em>amostra pequena</em>' : ""}${x.s.meta.rate ? ` · relato: ${n1(x.s.meta.rate[0], 0)}${x.s.meta.rate[1] !== x.s.meta.rate[0] ? ` a ${n1(x.s.meta.rate[1], 0)}` : ""} div/h` : ""}</small></span></div><i><u class="${x.m.maps < 10 ? "weak" : ""}" style="width:${Math.max(0, ((x.m.perHour ?? 0) / best) * 100)}%"></u></i><b>${x.m.perHour == null ? '<span class="muted small">sem tempo</span>' : `${signed(x.m.perHour)}<small>/h</small>`}</b></div>`).join("")}</div>` : '<div class="empty slim">Sua primeira sessão aparece aqui.</div>'}</section>
       <section class="stage panel"><div class="section-title">Sessões</div>${list.length ? `<div class="tbl-wrap"><table class="fm-tbl"><thead><tr><th>Quando</th><th>Estratégia</th><th class="num">Mapas</th><th class="num">Tempo</th><th class="num">Lucro</th><th></th></tr></thead><tbody>${list.slice(0, 60).map((x) => { const m = summarize([x]); return `<tr><td>${new Date(x.date).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}</td><td>${esc(strat(x.strategy).name.split(":")[0])}</td><td class="num">${x.maps}</td><td class="num">${x.minutes ? `${n1(x.minutes, 0)} min` : "—"}</td><td class="num ${m.net < 0 ? "bad-txt" : ""}">${signed(m.net)}</td><td class="num"><button class="linkish" data-jc="edit" data-v="${x.id}">Editar</button> <button class="x" data-jc="del" data-v="${x.id}" aria-label="Apagar">✕</button></td></tr>`; }).join("")}</tbody></table></div>` : '<p class="muted small">Nada lançado ainda.</p>'}</section></div></div>`;
 }
 const sugHtml = () => {
@@ -290,7 +299,11 @@ const loadFarm = async () => {
 };
 
 // ---------- eventos ----------
-const readForm = () => document.querySelectorAll("[data-jcf]").forEach((e) => (S.form[e.dataset.jcf] = e.dataset.jcf === "strategy" ? e.value : e.value === "" ? "" : Math.max(0, Number(e.value) || 0)));
+const readForm = () => document.querySelectorAll("[data-jcf]").forEach((e) => {
+  const k = e.dataset.jcf, v = e.value === "" ? "" : Math.max(0, Number(e.value) || 0);
+  // o campo mostra arredondado: só regrava se a pessoa mexeu
+  if (k === "costEx" || k === "other") { if (v !== shown(S.form[k])) S.form[k] = v === "" ? "" : v * unitEx(); } else S.form[k] = k === "strategy" ? e.value : v;
+});
 const ACT = {
   ...TEMPLE_ACT,
   ...GENESIS_ACT,
@@ -302,15 +315,22 @@ const ACT = {
   zoom: (v) => { zoomBy(Number(v)); return false; },
   rule: (v, d) => { S.rules[d.id] = v; },
   copy: async (v) => { await (window.codexApp?.copy ? window.codexApp.copy(v) : navigator.clipboard.writeText(v)); ctx.alertBox("Copiado. Cole na busca do baú.", "info", 2500); return false; },
-  session: async (v) => { if (S.session && !(await ctx.askConfirm("Já existe uma sessão aberta. Começar outra descarta a atual.", { okText: "Começar outra" }))) return false; S.session = { strategy: v, start: Date.now(), maps: 0 }; S.tab = "farm"; },
+  session: async (v) => { if (S.session && S.tab === "start") { S.tab = "farm"; return; } if (S.session && !(await ctx.askConfirm("Já existe uma sessão aberta. Começar outra descarta a atual.", { okText: "Começar outra" }))) return false; S.session = { strategy: v, start: Date.now(), maps: 0, deaths: 0 }; S.tab = "farm"; scrollTo({ top: 0 }); },
+  death: (v) => { S.session.deaths = Math.max(0, (S.session.deaths ?? 0) + Number(v)); },
+  unit: (v) => { readForm(); S.unit = v; },
+  stage: (v) => { S.stage = v; },
+  mark: (v) => { (S.marks ??= {})[v] = !S.marks[v]; },
+  metasort: (v) => { S.metaSort = v; },
+  openstrat: (v) => { S.strat = v; S.tab = "strat"; scrollTo({ top: 0 }); },
+  goto: (v) => { ctx.go(JSON.parse(v)); return false; },
   map: (v) => { S.session.maps = Math.max(0, S.session.maps + Number(v)); },
-  stop: () => { S.form = newForm({ strategy: S.session.strategy, maps: S.session.maps, minutes: Math.max(1, Math.round(elapsed() / 60)) }); S.session = null; },
+  stop: () => { S.form = newForm({ strategy: S.session.strategy, maps: S.session.maps, deaths: S.session.deaths ?? 0, minutes: Math.max(1, Math.round(elapsed() / 60)) }); S.session = null; },
   drop: async () => { if (!(await ctx.askConfirm("Descartar esta sessão sem guardar?", { okText: "Descartar", danger: true }))) return false; S.session = null; },
   add: (v) => { readForm(); const e = S.form.drops.find((d) => d.name === v); if (e) e.qty++; else S.form.drops.push({ name: v, qty: 1, ex: priceOf(v) ?? 0 }); S.dropQ = ""; },
   rmdrop: (v) => { readForm(); S.form.drops.splice(Number(v), 1); },
-  savefarm: async () => { readForm(); await ctx.api("/api/farm", { method: "POST", body: { ...S.form, league: ctx.state.league } }); S.form = newForm({ strategy: S.form.strategy }); await loadFarm(); ctx.alertBox("Sessão guardada.", "info", 2500); },
+  savefarm: async () => { readForm(); await ctx.api("/api/farm", { method: "POST", body: { ...S.form, drops: [...S.form.drops, ...(S.form.other > 0 ? [{ name: OTHER, qty: 1, ex: S.form.other }] : [])], league: ctx.state.league } }); S.lastTier = S.form.tier; S.form = newForm({ strategy: S.form.strategy }); await loadFarm(); ctx.alertBox("Sessão guardada.", "info", 2500); },
   reset: () => { S.form = newForm(); },
-  edit: (v) => { S.form = structuredClone(S.farm.find((x) => x.id === v)); scrollTo({ top: 0 }); },
+  edit: (v) => { const f = structuredClone(S.farm.find((x) => x.id === v)); S.form = newForm({ ...f, deaths: f.deaths ?? "", tier: f.tier ?? "", other: f.drops.find((d) => d.name === OTHER)?.ex ?? "", drops: f.drops.filter((d) => d.name !== OTHER) }); scrollTo({ top: 0 }); },
   del: async (v) => { if (!(await ctx.askConfirm("Apagar esta sessão?", { okText: "Apagar", danger: true }))) return false; await ctx.api(`/api/farm/${v}`, { method: "DELETE" }); await loadFarm(); },
 };
 function zoomBy(f, cx = 0.5, cy = 0.5) {
@@ -348,6 +368,7 @@ const pick = (id) => {
 export function initJuice(c) {
   ctx = c;
   initTemple({ S, esc, n1, save, paint, ctx });
+  initStart({ S, esc, n1, save, paint, ctx, summarize, pic, priceOf, money, measured, tabsHtml });
   initGenesis({ S, esc, n1, pic, priceOf, money, priceNote, ctx });
   document.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-jc]");
@@ -430,7 +451,7 @@ function paint() {
   if (ctx.state.view !== "juice") return;
   const c = document.getElementById("content");
   const keep = [...c.querySelectorAll(".rules-l,.st-list")].map((x) => [x.scrollTop, x.scrollLeft]);
-  keepFocus(c, ["jci", "jcf", "jcq", "jcb"], () => (c.innerHTML = `<div class="juice craft">${{ strat: stratHtml, tree: treeHtml, check: checkHtml, temple: () => templeHtml(tabsHtml()), genesis: () => genesisHtml(tabsHtml()), farm: farmHtml }[S.tab]()}</div>`));
+  keepFocus(c, ["jci", "jcf", "jcq", "jcb"], () => (c.innerHTML = `<div class="juice craft">${{ start: startHtml, meta: metaHtml, strat: stratHtml, tree: treeHtml, check: checkHtml, temple: () => templeHtml(tabsHtml()), genesis: () => genesisHtml(tabsHtml()), farm: farmHtml }[S.tab]()}</div>`));
   c.querySelectorAll(".rules-l,.st-list").forEach((x, i) => keep[i] && ([x.scrollTop, x.scrollLeft] = keep[i]));
 }
 // ---------- overlay do aplicativo: as mesmas ações e o mesmo estado, noutra janela ----------
@@ -455,11 +476,11 @@ const farmOverlay = () => {
   if (!S.session) { const s = strat(S.active ?? S.strat); return `<p class="ov-sub">Nenhuma medição aberta.</p><button class="btn gold wide-btn" data-jc="session" data-v="${s.id}">Começar: ${esc(s.name.split(":")[0])}</button>`; }
   const m = measured(S.session.strategy);
   const t = elapsed();
-  return `<p class="ov-sub">${esc(strat(S.session.strategy).name)}</p><div class="ov-clock">${clock(t)}</div><div class="ov-maps"><button class="btn icon" data-jc="map" data-v="-1" aria-label="Tirar um mapa">−</button><div><b>${S.session.maps}</b><small>${S.session.maps === 1 ? "mapa" : "mapas"}${S.session.maps ? ` · ${clock(Math.round(t / S.session.maps)).replace(/^0:/, "")} cada` : ""}</small></div><button class="btn gold" data-jc="map" data-v="1">+1</button></div>${m?.perHour != null ? `<p class="ov-sub">Sua média até hoje: ${signed(m.perHour)} por hora.</p>` : ""}<button class="btn ghost wide-btn" data-ov="stop">Terminar e lançar o que caiu</button>`;
+  return `<p class="ov-sub">${esc(strat(S.session.strategy).name)}</p><div class="ov-clock">${clock(t)}</div><div class="ov-maps"><button class="btn icon" data-jc="map" data-v="-1" aria-label="Tirar um mapa">−</button><div><b>${S.session.maps}</b><small>${S.session.maps === 1 ? "mapa" : "mapas"}${S.session.maps ? ` · ${clock(Math.round(t / S.session.maps)).replace(/^0:/, "")} cada` : ""}</small></div><button class="btn gold" data-jc="map" data-v="1">+1</button></div><div class="ov-maps ov-deaths"><button class="btn icon" data-jc="death" data-v="-1" aria-label="Tirar uma morte">−</button><div><b>${S.session.deaths ?? 0}</b><small>${S.session.deaths === 1 ? "morte" : "mortes"}</small></div><button class="btn" data-jc="death" data-v="1">+1</button></div>${m?.perHour != null ? `<p class="ov-sub">Sua média até hoje: ${signed(m.perHour)} por hora.</p>` : ""}<button class="btn ghost wide-btn" data-ov="stop">Terminar e lançar o que caiu</button>`;
 };
 export const juiceOverlay = { temple: templeOverlay, genesis: genesisOverlay, search: searchOverlay, farm: farmOverlay };
 export const farmPlusOne = () => { if (!S.session) return null; S.session.maps++; save(); if (S.tab === "farm") paint(); return S.session.maps; };
-export const juiceGo = (tab) => { S.tab = tab; save(); };
+export const juiceGo = (tab, id) => { S.tab = tab; if (id) S.strat = id; save(); };
 
 export async function renderJuice() {
   if (!G || !ctx.state.economy || !S.farm) {

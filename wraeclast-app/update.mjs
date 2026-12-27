@@ -1,7 +1,8 @@
 // Versão nova do aplicativo: olha as Releases do repositório configurado em package.json ("codexRepo": "dono/nome").
-// Sem repositório, não procura nada. O instalador só abre se a pessoa mandar e se o arquivo conferir com o GitHub.
+// Sem repositório, não procura nada. O arquivo só é usado se conferir com o GitHub.
+// Baixou: a versão nova já fica pronta ao lado da atual, com o aplicativo aberto. Reiniciar só troca uma pela outra.
 import { createHash } from "node:crypto";
-import { createWriteStream, mkdirSync, rmSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const num = (v) => String(v ?? "").replace(/^v/i, "").split(".").map((x) => parseInt(x, 10) || 0);
@@ -13,22 +14,28 @@ export function readRelease(r, have, repo) {
   if (!a || !sha) return null;
   return { version: String(r.tag_name).replace(/^v/i, ""), notes: String(r.body ?? "").slice(0, 1500), name: a.name, size: a.size, sha, url: a.browser_download_url, page: `https://github.com/${repo}/releases` };
 }
-export function setupUpdate({ repo, have, api = "https://api.github.com", dir, fetcher, log }) {
+const shaOf = (f) => new Promise((ok, no) => { const h = createHash("sha256"); createReadStream(f).on("data", (d) => h.update(d)).on("error", no).on("end", () => ok(h.digest("hex"))); });
+export function setupUpdate({ repo, have, api = "https://api.github.com", dir, fetcher, log, prepare = async () => {} }) {
   let found = null, st = { state: "idle" }, file = null;
+  const NOTE = join(dir, "pendente.json");
+  const note = () => { try { return JSON.parse(readFileSync(NOTE, "utf8")); } catch { return null; } };
   const on = /^[\w.-]+\/[\w.-]+$/.test(repo ?? "");
   return {
     state: () => ({ on, have, new: found && { version: found.version, notes: found.notes, size: found.size }, ...st }),
     async check() {
-      if (!on) return this.state();
+      if (!on || ["down", "prep", "ready"].includes(st.state)) return this.state();
       try {
         const r = await fetcher(`${api}/repos/${repo}/releases/latest`, { headers: { accept: "application/vnd.github+json" } });
         found = r.ok ? readRelease(await r.json(), have, repo) : null;
         st = { state: "idle", checked: Date.now(), error: r.ok || r.status === 404 ? null : `o GitHub respondeu ${r.status}` };
+        // já baixada numa sessão passada: não baixa de novo
+        const n = note();
+        if (found && n?.version === found.version && n.sha === found.sha && existsSync(n.file) && (await shaOf(n.file).catch(() => "")) === n.sha) { file = n.file; st = { state: "ready" }; }
       } catch (e) { log(`atualização: ${e.message}`); st = { state: "idle", error: "sem conexão com o GitHub" }; }
       return this.state();
     },
     async download(step) {
-      if (!found || st.state === "down") return this.state();
+      if (!found || ["down", "prep", "ready"].includes(st.state)) return this.state();
       st = { state: "down", got: 0 };
       try {
         mkdirSync(dir, { recursive: true });
@@ -45,12 +52,27 @@ export function setupUpdate({ repo, have, api = "https://api.github.com", dir, f
         }
         await Promise.race([new Promise((ok) => out.end(ok)), failed]);
         if (h.digest("hex") !== found.sha) { rmSync(to, { force: true }); throw new Error("o arquivo chegou diferente do publicado"); }
+        st = { state: "prep", got: found.size };
+        step?.(this.state());
+        // não deu pra deixar pronta? Reiniciar ainda funciona, só demora mais
+        await prepare(to).catch((e) => log(`preparar: ${e.message}`));
         file = to;
+        writeFileSync(NOTE, JSON.stringify({ version: found.version, file: to, sha: found.sha, tries: 0 }));
         st = { state: "ready" };
       } catch (e) { log(`atualização: ${e.message}`); file = null; st = { state: "idle", error: `Não deu pra baixar: ${e.message}.` }; }
       step?.(this.state());
       return this.state();
     },
     file: () => file,
+    /** Versão que ficou pronta numa sessão passada. Uma tentativa só ao abrir: se falhar, o Codex abre normal. */
+    async pending() {
+      const n = note();
+      if (!n?.file || !newer(n.version, have)) { if (n) this.clean(); return null; }
+      if (n.tries > 0 || !existsSync(n.file)) return null;
+      if ((await shaOf(n.file).catch(() => "")) !== n.sha) { this.clean(); return null; }
+      writeFileSync(NOTE, JSON.stringify({ ...n, tries: 1 }));
+      return n.file;
+    },
+    clean() { try { for (const f of readdirSync(dir)) rmSync(join(dir, f), { force: true }); } catch {} },
   };
 }

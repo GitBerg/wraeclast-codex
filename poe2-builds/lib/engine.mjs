@@ -1,13 +1,24 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { ROOT } from "./gamedata.mjs";
 
-export const ENGINE_DIR = process.env.CODEX_ENGINE || join(ROOT, "engine");
-const EXE = process.env.CODEX_LUAJIT || join(ENGINE_DIR, "luajit", process.platform === "win32" ? "luajit.exe" : "luajit");
-const SRC = join(ENGINE_DIR, "pob2", "src");
+// O motor vem com o programa. Atualizado, mora na pasta de dados (CODEX_ENGINE_HOME), pra não se perder quando o aplicativo troca de versão.
+const OWN = process.env.CODEX_ENGINE || join(ROOT, "engine");
+const MORE = process.env.CODEX_ENGINE ? null : process.env.CODEX_ENGINE_HOME || null;
+const verOf = (d) => { try { return readFileSync(join(d, "pob2", ".version"), "utf8").trim(); } catch { return null; } };
+const nums = (v) => String(v ?? "").replace(/^v/i, "").split(".").map((x) => parseInt(x, 10) || 0);
+export const newerEngine = (a, b) => { const [x, y] = [nums(a), nums(b)]; for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0); return false; };
+const pickDir = () => (MORE && existsSync(join(MORE, "luajit")) && verOf(MORE) && newerEngine(verOf(MORE), verOf(OWN)) ? MORE : OWN);
+export let ENGINE_DIR, EXE, SRC;
+const place = () => {
+  ENGINE_DIR = pickDir();
+  EXE = process.env.CODEX_LUAJIT || join(ENGINE_DIR, "luajit", process.platform === "win32" ? "luajit.exe" : "luajit");
+  SRC = join(ENGINE_DIR, "pob2", "src");
+};
+place();
 const SCRIPT = join(ROOT, "lib", "engine.lua");
 const IDLE_MS = 15 * 60 * 1000;
 
@@ -19,11 +30,12 @@ let idleTimer = null;
 let lastError = null;
 let queue = Promise.resolve();
 let installing = null;
+let lastInstall = null; // como terminou a última: { ok, from, to, error, at }
 
 export function engineStatus() {
   const verFile = join(ENGINE_DIR, "pob2", ".version");
   const installed = existsSync(EXE) && existsSync(join(SRC, "HeadlessWrapper.lua"));
-  return { installed, running: !!proc, version: existsSync(verFile) ? readFileSync(verFile, "utf8").trim() : null, error: lastError, installing: installing ? installing.log.slice(-6) : null };
+  return { installed, running: !!proc, version: existsSync(verFile) ? readFileSync(verFile, "utf8").trim() : null, error: lastError, installing: installing ? installing.log.slice(-6) : null, job: installing?.job ?? null, last: lastInstall };
 }
 
 const stop = () => {
@@ -145,22 +157,53 @@ export async function addNodes(xml, ids) {
   const hash = hashOf(xml);
   return cached(`nodes:${hash}:${ids.join(",")}`, () => call("nodes", { xml, hash, ids }));
 }
+// motor novo com defeito: volta a valer o que veio com o programa
+const backToOwn = () => { if (MORE) rmSync(join(MORE, "pob2", ".version"), { force: true }); };
+/** Liga o motor e faz uma chamada: prova que a versão instalada funciona neste PC. */
+export async function testEngine() {
+  const r = await call("ping", {}, 60000).catch(() => null);
+  if (!r?.pong) {
+    stop();
+    if (ENGINE_DIR === MORE) { backToOwn(); place(); }
+    throw new Error(`A versão nova não funcionou neste PC. Voltei pra ${engineStatus().version ?? "anterior"}.`);
+  }
+  return { ok: true, version: engineStatus().version };
+}
+/** Traduz a saída do instalador em etapa e porcentagem. */
+export function readStep(job, l) {
+  let m;
+  if ((m = /^Baixando Path of Building 2 (\S+)/.exec(l))) Object.assign(job, { stage: "down", tag: m[1] });
+  else if ((m = /^(\d+)\/(\d+) arquivos/.exec(l))) Object.assign(job, { stage: "down", done: Number(m[1]), total: Number(m[2]) });
+  else if (/^Trocando o motor/.test(l)) job.stage = "swap";
+  else if (/pronto\.$|já instalado\.$/.test(l) && /^Path of Building/.test(l)) job.stage = "check";
+  return job;
+}
 export function installEngine() {
   if (installing) return installing.promise;
-  const log = [];
-  const p = spawn(process.execPath, [join(ROOT, "scripts", "setup-engine.mjs")], { cwd: ROOT, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, windowsHide: true });
+  const log = [], from = verOf(ENGINE_DIR), to = MORE ?? OWN, had = verOf(MORE ?? "");
+  const job = { stage: "look", from, tag: null, done: 0, total: 0 };
+  lastInstall = null;
+  if (MORE && !existsSync(join(MORE, "luajit")) && existsSync(join(OWN, "luajit"))) cpSync(join(OWN, "luajit"), join(MORE, "luajit"), { recursive: true });
+  const p = spawn(process.execPath, [process.env.CODEX_SETUP_ENGINE || join(ROOT, "scripts", "setup-engine.mjs")], { cwd: ROOT, env: { ...process.env, CODEX_ENGINE: to, CODEX_ENGINE_HAVE: from ?? "", ELECTRON_RUN_AS_NODE: "1" }, windowsHide: true });
   const onData = (d) => {
-    for (const l of String(d).split(/\r|\n/)) if (l.trim()) { log.push(l.trim()); if (/^Trocando o motor/.test(l.trim())) stop(); }
+    for (const l of String(d).split(/\r|\n/)) if (l.trim()) { log.push(l.trim()); if (/^Trocando o motor/.test(l.trim())) stop(); readStep(job, l.trim()); }
     if (log.length > 200) log.splice(0, log.length - 200);
   };
   p.stdout.on("data", onData);
   p.stderr.on("data", onData);
   installing = {
     log,
+    job,
     promise: new Promise((resolve, reject) => {
+      p.on("error", (e) => { log.push(`Falhou: ${e.message}`); p.emit("exit", 1); });
       p.on("exit", (code) => {
+        if (!installing) return;
         installing = null;
         stop();
+        if (code !== 0 && verOf(MORE ?? "") !== had) backToOwn(); // parou depois de trocar os arquivos
+        place();
+        const now = verOf(ENGINE_DIR);
+        lastInstall = { ok: code === 0, from, to: now, same: from === now, error: code === 0 ? null : (log.findLast((l) => /^Falhou:/.test(l)) ?? log.at(-1) ?? `código ${code}`).replace(/^Falhou:\s*/, ""), at: Date.now() };
         cache.clear(); // contas feitas com o motor antigo
         if (code === 0) resolve({ ok: true, log: log.slice(-6) });
         else reject(new Error(log.slice(-3).join(" ") || `instalação falhou (${code})`));

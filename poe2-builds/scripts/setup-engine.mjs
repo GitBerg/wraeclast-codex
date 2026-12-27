@@ -70,7 +70,7 @@ const pool = async (items, n, fn) => {
       const it = items[i++];
       await fn(it);
       done++;
-      if (done % 100 === 0 || done === items.length) process.stdout.write(`\r  ${done}/${items.length} arquivos`);
+      if (done % 15 === 0 || done === items.length) process.stdout.write(`\r  ${done}/${items.length} arquivos`);
     }
   });
   await Promise.all(workers);
@@ -81,7 +81,7 @@ const setupPob = async () => {
   const dir = join(ENGINE, "pob2");
   const tag = await latestTag();
   const verFile = join(dir, ".version");
-  if (!force && existsSync(verFile) && readFileSync(verFile, "utf8").trim() === tag) return console.log(`Path of Building 2 ${tag} já instalado.`);
+  if (!force && (process.env.CODEX_ENGINE_HAVE === tag || (existsSync(verFile) && readFileSync(verFile, "utf8").trim() === tag))) return console.log(`Path of Building 2 ${tag} já instalado.`);
   console.log(`Baixando Path of Building 2 ${tag} (só o motor de cálculo, sem imagens)...`);
   const tree = JSON.parse(await get(`https://api.github.com/repos/${REPO}/git/trees/${tag}?recursive=1`));
   if (tree.truncated) throw new Error("Lista de arquivos do GitHub veio truncada.");

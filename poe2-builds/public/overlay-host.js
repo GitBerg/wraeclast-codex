@@ -70,6 +70,28 @@ async function readMaybe(n) {
   } catch (e) { it.may[n] = { error: e.message.slice(0, 60) }; }
   paint();
 }
+// O preço e o porquê dele, numa frase
+const VS = { same: ["igual", ""], better: ["melhor", "ok"], worse: ["um pouco pior", "mid"], less: ["falta mod", "mid"] };
+const since = (ms) => (ms < 3600000 ? `${Math.max(1, Math.round(ms / 60000))} min` : ms < 86400000 ? `${Math.round(ms / 3600000)} h` : `${Math.round(ms / 86400000)} d`);
+export function estWhy(e, { unid = false, loose = null, money = worth } = {}) {
+  const l = [];
+  const kind = unid ? "igual, também fechado," : "igual ou melhor";
+  if (loose) l.push(`Ninguém vende um com todos os mods. Os mais próximos têm ${loose.need} de ${loose.of}, então o seu pode valer mais.`);
+  else if (e.value <= 2 && (e.stuck || e.near >= 3)) l.push(`Quase sem valor: há ${kind} por ${money(e.value)} e ninguém compra. Não compensa ocupar a aba de venda.`);
+  else if (e.stuck) l.push(`Há um ${kind} por ${money(e.stuck.ex)} parado há ${since(e.stuck.age)}. Pedindo mais que isso, o seu também fica parado.`);
+  else l.push(`É o ${kind} mais barato à venda agora. Quer vender rápido? Peça um pouco menos.`);
+  if (e.fresh) l.push(`${e.fresh === 1 ? "Um mais barato acabou" : `${e.fresh} mais baratos acabaram`} de entrar e deve${e.fresh === 1 ? "" : "m"} sair logo: não entrou na conta.`);
+  if (e.bait) l.push(`${e.bait === 1 ? "Um anúncio muito barato, que depende" : `${e.bait} anúncios muito baratos, que dependem`} do vendedor responder, ficou fora: costuma ser isca.`);
+  if (e.top > e.value * 5) l.push(`Tem gente pedindo até ${money(e.top)}. Pedir não é vender, por isso não conta.`);
+  return l;
+}
+const estHtml = (e, p) => `<div class="ov-est"><div class="ov-big">${worth(e.value)}</div><div><span>${e.high > e.value * 1.15 ? `sem pressa, até ${worth(e.high)}` : "peça por volta disso"}</span><small class="t-${TRUST[e.trust]}">confiança ${e.trust}</small></div></div>${estWhy(e, p).map((t, i) => `<p class="${i ? "ov-tip" : "ov-why"}">${t}</p>`).join("")}`;
+function sellerHtml(x, i, p) {
+  const t = x.vs?.tag, open = item.seller === i;
+  const mods = x.vs?.list?.length ? x.vs.list : null;
+  const cell = p.unid ? x.ilvl || "—" : t ? `<em class="${VS[t][1] ? `t-${VS[t][1]}` : ""}">${VS[t][0]}</em>` : "—";
+  return `<button type="button" class="r ${open ? "open" : ""}" data-ov="seller" data-v="${i}" aria-expanded="${open}" title="Clique pra comparar os mods"><b>${n1(x.amount)}${coin(x.currency)}</b><span>${cell}</span><span>${x.instant ? '<i title="Compra instantânea">⚡</i>' : ""}${x.indexed ? `há ${ago(x.indexed)}` : "—"}</span></button>${open ? `<div class="ov-vs">${mods ? mods.map((m) => `<div><span>${esc(m.label.replace(/\n/g, " / "))}</span><b class="${m.his == null ? "t-bad" : m.his > m.mine ? "t-ok" : m.his < m.mine ? "t-mid" : ""}">${m.his == null ? "não tem" : `dele: ${n1(m.his)}`}</b></div>`).join("") : x.mods.map((m) => `<div><span>${esc(m)}</span></div>`).join("")}<small>Nível do item ${x.ilvl || "?"}</small></div>` : ""}`;
+}
 function valueBox() {
   const p = item.price;
   if (!p) return '<button class="btn small wide-btn" data-ov="price">Ver quanto custa um parecido</button>';
@@ -83,10 +105,10 @@ function valueBox() {
   if (p.why) return box(`<p class="ov-sub">${{ unknown: "O Codex não conhece esta base.", nofilter: "Nenhum mod marcado que o trade consiga filtrar. Marque um abaixo." }[p.why]}</p>${rows}`);
   if (!p.listings.length) return box(`${maybeHtml(p)}<p class="ov-sub">Nenhum parecido à venda agora. ${p.unid ? "Desmarque o nível ou a base pra abrir a busca." : R.all ? "Aumente a faixa ou desmarque algum mod." : "Desmarque algum mod pra abrir a busca."}</p>${rows}`);
   const e = p.est;
-  return box(`${e ? `<div class="ov-est"><div class="ov-big">${worth(e.value)}</div><div><span>de ${worth(e.low)} a ${worth(e.high)}</span><small class="t-${TRUST[e.trust]}">confiança ${e.trust}</small></div></div>` : ""}
-    ${p.unid ? `<p class="ov-tip">Preço de itens que também estão sem identificar.${p.skipped.includes("base") ? " Quase não há dessa base: entraram outras bases do mesmo tipo." : p.skipped.length ? " Poucos no seu nível: entraram de nível menor." : ""}</p>${maybeHtml(p)}` : ""}${p.loose ? `<p class="ov-tip">Poucos iguais: mostrando itens com ${p.loose.need} de ${p.loose.of} mods.</p>` : ""}${e?.bait ? `<p class="ov-tip">${e.bait === 1 ? "Um anúncio muito barato ficou" : `${e.bait} anúncios muito baratos ficaram`} fora da conta: costuma ser isca.</p>` : ""}
-    <div class="ov-list"><div class="h"><span>Preço</span><span>Nível</span><span>Anunciado</span></div>${p.listings.slice(0, 6).map((x) => `<div title="${esc(x.mods.join("\n"))}"><b>${n1(x.amount)}${coin(x.currency)}</b><span>${x.ilvl || "—"}</span><span>${x.instant ? '<i title="Compra instantânea">⚡</i>' : ""}${x.indexed ? `há ${ago(x.indexed)}` : "—"}</span></div>`).join("")}</div>
-    <div class="ov-foot"><span>${p.total >= 10000 ? "10 mil ou mais" : p.total.toLocaleString("pt-BR")} à venda</span><button class="linkish" data-ov="trade">Abrir no trade ↗</button></div>${rows}`);
+  return box(`${e ? estHtml(e, p) : ""}
+    ${p.unid ? `<p class="ov-tip">Preço de itens que também estão sem identificar.${p.skipped.includes("base") ? " Quase não há dessa base: entraram outras bases do mesmo tipo." : p.skipped.length ? " Poucos no seu nível: entraram de nível menor." : ""}</p>${maybeHtml(p)}` : ""}
+    <div class="ov-list"><div class="h"><span>Pedem</span><span>${p.unid ? "Nível" : "Contra o seu"}</span><span>Anunciado</span></div>${p.listings.slice(0, 6).map((x, i) => sellerHtml(x, i, p)).join("")}</div>
+    <div class="ov-foot"><span>${p.total >= 10000 ? "10 mil ou mais" : p.total.toLocaleString("pt-BR")} à venda, do mais barato pro mais caro</span><button class="linkish" data-ov="trade">Abrir no trade ↗</button></div>${rows}`);
 }
 // com mais de um set de armas, diz de qual set é a mão comparada
 const placePt = (o, n) => o.where ?? handPt(o.slot, n);
@@ -172,6 +194,7 @@ async function readPrice() {
   it.price = { busy: true, rows: old?.rows };
   paint();
   try {
+    it.seller = null;
     it.price = await c.api("/api/item/price", { method: "POST", body: { text: it.text, league: c.state.league, range: R.all, ranges: (it.ranges ??= {}), on: it.flipped && old?.rows ? old.rows.filter((r) => r.on).map((r) => r.key) : null } });
   } catch (e) {
     it.price = { error: e.message, rows: old?.rows, dirty: old?.dirty };
@@ -367,6 +390,7 @@ async function act(d) {
     else if (d.ov === "market") { setMarket(true); c.phaseChanged(); if (item?.text && !item.price) readPrice(); }
     else if (d.ov === "maybe") readMaybe(d.v);
     else if (d.ov === "range") setRange(Number(d.v));
+    else if (d.ov === "seller") { item.seller = item.seller === Number(d.v) ? null : Number(d.v); }
     else if (d.ov === "modrange") modRange(d.v);
     else if (d.ov === "trade") window.open(item?.price?.url ?? "", "_blank", "noopener");
     else if (d.ov === "stop") { await juiceAct({ jc: "stop" }); juiceGo("farm"); c.openView("juice"); await c.desk.overlay.hide(); await c.desk.focus(); }
