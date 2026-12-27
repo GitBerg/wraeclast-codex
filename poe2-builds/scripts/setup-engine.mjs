@@ -18,11 +18,12 @@ const get = async (url, type = "text") => {
   for (let attempt = 0; ; attempt++) {
     try {
       const r = await fetch(url, { headers: process.env.GITHUB_TOKEN && url.startsWith("https://api.github.com/") ? { ...UA, authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : UA, signal: AbortSignal.timeout(120000) });
-      if (!r.ok) throw new Error(`${r.status} ${url}`);
+      if (!r.ok) throw Object.assign(new Error(`${r.status} ${url}`), { final: r.status === 404 });
       return type === "buffer" ? Buffer.from(await r.arrayBuffer()) : r.text();
     } catch (e) {
-      if (attempt >= 3) throw e;
-      await new Promise((res) => setTimeout(res, 1000 * (attempt + 1)));
+      // o GitHub às vezes recusa por alguns segundos no meio de 1300 arquivos: espera cada vez mais, até uns 60 s
+      if (e.final || attempt >= 6) throw e;
+      await new Promise((res) => setTimeout(res, Math.min(20000, 1000 * 2 ** attempt)));
     }
   }
 };
